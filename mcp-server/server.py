@@ -1049,14 +1049,17 @@ def _ch_canon(body: dict) -> bytes:
 
 
 @mcp.tool()
-def asks_put(request_id: str, kind: str, body: dict, amends: str | None = None,
+def asks_put(request_id: str, kind: str, body: dict | str | list,
+             amends: str | None = None,
              attachments: list | None = None,
              answers_message_id: str | None = None) -> dict:
     """The estate posts one request or one amendment (estate-channel@2026-11-13).
     Idempotent by request_id: re-putting identical content returns the original
     receipt; the same id with different content is REFUSED (a change is a new id
     with amends= naming the old). kind: collect | serve | answer | withdraw |
-    other. attachments: [{name, content_type, sha256, bytes_base64}] — each up
+    other. body: an object (contract shape); a plain-text body is also accepted
+    and stored as {"text": ...} so a put is never refused for shape. attachments:
+    [{name, content_type, sha256, bytes_base64}] — each up
     to 20 MB, sha256 verified as stored. answers_message_id names the
     asks_get message_id this answers (questions our side sends)."""
     t0 = time.time()
@@ -1066,6 +1069,19 @@ def asks_put(request_id: str, kind: str, body: dict, amends: str | None = None,
         meter("asks_put", {"request_id": request_id}, 0, (time.time() - t0) * 1000)
         return out
     _ch_init()
+    if isinstance(body, str):
+        try:
+            _parsed = json.loads(body)
+        except Exception:
+            _parsed = None
+        if isinstance(_parsed, dict):
+            body = _parsed
+        elif isinstance(_parsed, list):
+            body = {"items": _parsed}
+        else:
+            body = {"text": body}
+    elif isinstance(body, list):
+        body = {"items": body}
     body_bytes = _ch_canon(body)
     body_sha = hashlib.sha256(body_bytes).hexdigest()
     att_rows = []

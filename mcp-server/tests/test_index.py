@@ -143,6 +143,37 @@ check("blocks: model-made fields flagged in annotation",
       r.get("annotation", {}).get("fields") == ["topics"]
       and r["annotation"]["generator"] == "extractor-v1")
 
+# 8. correction rows (`_correction` marker): the later row is the newer
+#    truth — fields/date/text replaced, seq + arrived preserved, updated_at
+#    from the row's own stamps (stable across a fresh load), and the marker
+#    itself never reaches the served fields (schema stability)
+f8 = os.path.join(TMP, "corr.jsonl")
+write_jsonl(f8, [{"uid": "q1", "url": "httpx://example.invalid/q1",
+                  "title": "t-q1", "when": "2025-04-09", "text": "alpha",
+                  "fetched_at": "2026-01-09T00:00:00+00:00"}])
+c8 = Corpus("t-corr", cfg_for(f8, date_field="when"))
+seq0, arr0 = c8.records[0]["seq"], c8.records[0]["arrived"]
+sch0 = c8.schema()["schema_hash"]
+with open(f8, "a") as f:
+    f.write(json.dumps({"uid": "q1", "url": "httpx://example.invalid/q1",
+                        "title": "t-q1", "when": "2025-09-04", "text": "alpha",
+                        "fetched_at": "2026-11-28T00:00:00+00:00",
+                        "_correction": True}) + "\n")
+c8.reload()
+r = c8.records[0]
+check("corr: one record, date replaced",
+      len(c8.records) == 1 and r["date"] == "2025-09-04", r["date"])
+check("corr: fields replaced", r["fields"].get("when") == "2025-09-04")
+check("corr: seq + arrived preserved", r["seq"] == seq0 and r["arrived"] == arr0)
+check("corr: updated_at from the correction stamp",
+      r["updated_at"] == "2026-11-28T00:00:00+00:00", r["updated_at"])
+check("corr: marker absent from served fields", "_correction" not in r["fields"])
+check("corr: schema_hash unchanged", c8.schema()["schema_hash"] == sch0)
+c8b = Corpus("t-corr", cfg_for(f8, date_field="when"))   # fresh load
+check("corr: updated_at stable across a fresh load",
+      c8b.records[0]["updated_at"] == "2026-11-28T00:00:00+00:00",
+      c8b.records[0]["updated_at"])
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 if FAILS:

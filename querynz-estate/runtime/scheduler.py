@@ -110,6 +110,15 @@ def load_jobs():
         "command": ["python", "wayback_rescue.py", "--budget-s", "5400",
                     "--max-requests", "900"],
         "at_utc": ["11:30"]}
+    # the ORDERED wayback rescue queue for the tenancy_tribunal surface
+    # (estate-lane-gaps@2026-11-25 S3): the 504 named order addresses,
+    # soonest take-down first, paced and RESUMABLE (state file; a failed or
+    # absent read is queued, never terminal). Complements the surface rescue
+    # above, which enumerates the archive but is unordered.
+    out["local-tenancy-orders-rescue"] = {
+        "command": ["python", "wayback_tenancy_orders.py", "--budget-s", "900",
+                    "--max-requests", "120"],
+        "at_utc": ["12:00"]}
     # written-questions attachment backfill (route cracked 2026-11-05:
     # questions.parliament.nz/download/writtenquestion/{attachmentId}).
     # Our VPS IP is blackholed on that host, so the fetcher rides the

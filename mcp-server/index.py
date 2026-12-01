@@ -225,12 +225,22 @@ class Corpus:
                 return
             if self._needs_rebuild():
                 self._reset()
-            if self.cfg.get("kind") == "docs":
-                self._load_docs()
-            else:
-                self._load_records()
-            self.records.sort(key=lambda r: r["seq"])
-            self._sidecar_flush()
+            try:
+                if self.cfg.get("kind") == "docs":
+                    self._load_docs()
+                else:
+                    self._load_records()
+                self.records.sort(key=lambda r: r["seq"])
+                self._sidecar_flush()
+            except Exception:
+                # A failed rebuild must not leave a half-built corpus that
+                # every later call early-returns into (measured 2026-12-01:
+                # 8 corpora stuck broken in memory while a fresh load was
+                # clean). Drop the offsets and file fingerprints so the next
+                # call rebuilds from scratch, and surface the error now.
+                self._reset()
+                self._src.clear()
+                raise
             self._gen += 1
             self._fresh_cache = None
             self._validate_fields()
@@ -523,6 +533,12 @@ class Corpus:
 
     def _load_records_file(self, path):
         for row in self._read_new(path):
+            # `correction` marker: the row is the corrected full version of a
+            # record already in the feed (append-only corrections — e.g. the
+            # parliament-diaries date repairs 2026-11-28). Stripped before
+            # serving so the served field schema never drifts on it.
+            corrects = (str(row.pop("_correction", "") or "").lower()
+                        in ("1", "true", "yes"))
             raw = row.get("text")
             # rows that already carry a text field reuse it as the search
             # text (same object — no duplicate of a 300KB body in RAM)
@@ -540,11 +556,40 @@ class Corpus:
                                 if isinstance(v, str))
             rec = self._row_to_rec(row, text)
             if rec["id"] in self._by_id:
+                old = self._by_id[rec["id"]]
+                if corrects:
+                    # append-only correction: the later row is the newer
+                    # truth — replace the served shape (fields/date/title/
+                    # text) but NEVER move arrival position/time or the
+                    # capture block. updated_at comes from the row's own
+                    # stamps so it is stable across rebuilds (a now-stamp
+                    # would re-fire the change feed at every restart).
+                    absent = [k for k in (old.get("fields") or {})
+                              if k not in (rec.get("fields") or {})
+                              and old["fields"].get(k) not in (None, "")]
+                    if absent:
+                        print(f"[load] {self.name}: correction row for "
+                              f"{rec['id']!r} omits fields {absent} — "
+                              f"keeping the old values for those",
+                              file=sys.stderr)
+                    merged = dict(old.get("fields") or {})
+                    merged.update(rec.get("fields") or {})
+                    old["fields"] = merged
+                    if rec.get("date"):
+                        old["date"] = rec["date"]
+                    if rec.get("title"):
+                        old["title"] = rec["title"]
+                    if rec.get("text"):
+                        old["text"] = rec["text"]
+                    old["updated_at"] = rec.get("updated_at") or now_iso()
+                    if rec.get("file"):
+                        old["file"] = rec["file"]
+                    old.pop("_words", None)
+                    continue
                 # duplicate id: first record keeps its capture bytes, but
                 # later rows ENRICH missing fields (append-only corrections,
                 # e.g. GETS page_fields backfill 2026-11-03). Enrichment
                 # moves updated_at so the change feed shows it.
-                old = self._by_id[rec["id"]]
                 added = False
                 for k, v in (rec.get("fields") or {}).items():
                     if v not in (None, "") and old.get("fields", {}).get(k) in (None, ""):
