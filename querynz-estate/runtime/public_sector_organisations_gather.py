@@ -537,7 +537,11 @@ def main(argv=None):
                 continue
             if out["stopped"] != "end":
                 break
-            vers = cdx_versions(url, limit=60)
+            # limit high enough that spread() can reach the recent years too:
+            # CDX is oldest-first, so a low limit biases the sample to the
+            # oldest snapshots (the 2026-11-29 run landed the Sep-2022..Jan-2023
+            # cluster — fixed by the 2026-12-03 even-spread re-sample).
+            vers = cdx_versions(url, limit=1000)
             out["per_list"].setdefault(list_source, {})["archive_versions_found"] = len(vers)
             for ts, orig in spread(vers, a.archive_per_list):
                 if out["stopped"] != "end":

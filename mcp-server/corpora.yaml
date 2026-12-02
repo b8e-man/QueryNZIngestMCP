@@ -593,6 +593,43 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/worksafe/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/worksafe
     freshness_sla_hours: 720
+
+  estate-public_sector_organisations:
+    label: "Public sector organisation lists — PSC central government organisations + Crown entities, Treasury commercial portfolio, MoJ courts and tribunals (one record per organisation per list version, fields as published; ask estate-public-sector-organisations@2026-11-27)"
+    source_category: government-directory
+    kind: records
+    id_field: id
+    date_field: [fetched_at, landed_at]
+    title_field:
+      - organisation
+      - "names[0]"
+      - "urls[0].url"
+    text_fields: [names, urls, organisation]
+    file_fields: [file]
+    doc_type_field: list_source
+    record_file: /opt/data/querynz-estate/sources/public_sector_organisations/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/public_sector_organisations
+    freshness_sla_hours: 720
+
+  estate-companies_office_statistics:
+    label: "Companies Office monthly + yearly company statistics CSVs and their linking page, whole as fetched; each new version when bytes change"
+    source_category: company-register
+    kind: records
+    # id is the content hash of the fetched bytes, not the url: a changed CSV
+    # mints a NEW record (same url, new sha256) — keying by url would enrich the
+    # existing record and lose the version. The fetched address travels as
+    # urls[].url / names[]; sha256 is the estate's by-hash identity (cf.
+    # estate-tenders "verbatim by hash").
+    id_field: sha256
+    date_field: [fetched_at, landed_at]
+    title_field:
+      - "names[0]"
+      - "urls[0].url"
+    text_fields: [names, urls]
+    file_fields: [file]
+    record_file: /opt/data/querynz-estate/sources/companies_office_statistics/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/companies_office_statistics
+    freshness_sla_hours: 720
 # The `gaps` tool: completeness measurement against the NZLII comparison
 # index. NZLII is a COMPARISON source only (metadata IDs, never content):
 # the Wayback CDX index of nzlii.org case URLs, where the URL number IS the
