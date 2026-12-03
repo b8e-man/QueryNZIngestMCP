@@ -558,6 +558,10 @@ def _load_minted(name: str | None = None):
 # -- gaps: completeness measurement (courts corpus vs the NZLII index) -----
 GAPS_CFG = CFG.get("gaps", {})
 GAP_CITE_RE = re.compile(r"(19|20)(\d{2})[-_]?(NZ[A-Za-z]{2,8})[-_](\d{1,4})(?!\d)")
+#: the queue's case-name shape ("R v LUKA [2026] NZHC 1938") — spaced, bracketed
+#: (measured 2026-12-03: the hyphen regex above missed every JDO-enumerated
+#: decision, inflating "missing" by 20,302)
+GAP_CITE_LOOSE = re.compile(r"\[(19|20)(\d{2})\]\s+(NZ[A-Za-z]{2,8})\s+(\d{1,4})(?!\d)")
 
 
 def _gap_key(series, year, num):
@@ -580,6 +584,9 @@ def _gap_ids_from_files(files):
                 for field in ("url", "path", "case_name", "case_slug"):
                     s = urllib.parse.unquote(str(row.get(field) or ""))
                     for m in GAP_CITE_RE.finditer(s):
+                        ids.add(_gap_key(m.group(3), m.group(1) + m.group(2),
+                                         m.group(4)))
+                    for m in GAP_CITE_LOOSE.finditer(s):
                         ids.add(_gap_key(m.group(3), m.group(1) + m.group(2),
                                          m.group(4)))
     return ids
@@ -654,7 +661,10 @@ def gaps(series: str | None = None, sample: int = 15) -> dict:
             "id_mapping": "NZLII URL number == neutral citation "
                           "(verified vs Wayback replay case titles)",
             "corpus_ids_from": "our own filenames/URLs/case names "
-                               "(regex-derived, no content used)",
+                               "(regex-derived, no content used; hyphen-joined "
+                               "and bracketed spaced citation shapes both "
+                               "matched since 2026-12-06 — see the report "
+                               "correction of 2026-12-03)",
             "not_on_courtsofnz": f"{probe_rows} probe results — cases probed "
                                  "live against the official source (HEAD) "
                                  "and absent; JDO back-catalogue evidence",
