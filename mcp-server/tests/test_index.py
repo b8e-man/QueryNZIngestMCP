@@ -250,6 +250,33 @@ check("withdrawals: ledger-less removal is a silent hole",
       and [x["id"] for x in c9.withdrawals("")] == ["u2", "u4"],
       [x["id"] for x in c9.withdrawals("")])
 
+# 10. the belt (passthrough ruling 2026-12-05): a withdrawn record is never
+#     re-served — even if its row is still in (or returns to) the manifest.
+#     The ledger is the truth for what was withdrawn; its seq stays retired.
+f10 = os.path.join(TMP, "recs10.jsonl")
+write_jsonl(f10, [row("w1"), row("w2"), row("w3")])
+c10 = Corpus("t-belt", cfg_for(f10))
+check("belt: three served, seqs 0..2 before the withdrawal",
+      [r["seq"] for r in c10.records] == [0, 1, 2])
+wd10 = os.path.join(STATE, "t-belt.withdrawn.jsonl")
+write_jsonl(wd10, [{"id": "w2", "seq": 1, "withdrawn_at": "2026-12-05T05:00:00+00:00",
+                    "withdrawn_reason": "retention window expired"}])
+write_jsonl(f10, [row("w1"), row("w2"), row("w3")])   # same rows: rewrite fires
+c10.reload()
+check("belt: withdrawn id not served even with its row present",
+      [r["id"] for r in c10.records] == ["w1", "w3"],
+      [r["id"] for r in c10.records])
+check("belt: seq never reissued — the hole is permanent",
+      [r["seq"] for r in c10.records] == [0, 2]
+      and c10.freshness()["max_seq"] == 2)
+check("belt: withdrawal still reported from the ledger",
+      [x["id"] for x in c10.withdrawals("")] == ["w2"])
+write_jsonl(f10, [row("w1"), row("w2"), row("w3"), row("w4")])
+c10.reload()
+check("belt: restore + new arrival — only the new row lands",
+      [r["id"] for r in c10.records] == ["w1", "w3", "w4"]
+      and [r["seq"] for r in c10.records] == [0, 2, 3])
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 if FAILS:

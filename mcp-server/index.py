@@ -61,6 +61,16 @@ def _field_get(row: dict, key: str):
     return cur
 
 
+def row_id(row: dict, id_field: str) -> str:
+    """The served record id for a row: id_field, then url, then a content
+    hash. ONE definition — the loader and the cull engine both resolve ids
+    through here, so a withdrawal can never be keyed differently than a load.
+    """
+    raw = row.get(id_field) or row.get("url")
+    return str(raw) if raw else hashlib.sha256(
+        json.dumps(row, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def _flatten_str(v, out: list):
     if isinstance(v, str):
         out.append(v)
@@ -119,6 +129,7 @@ class Corpus:
         self._persist = {}         # id -> [seq, content-hash] — durable state
         self._sidecar_log = []     # sidecar lines awaiting flush
         self._next_seq = 0
+        self._withdrawn_ids = set()  # ids in the withdrawal ledger (belt)
         self._vstats = {"rows": 0, "id_hashed": 0, "date_missing": 0}
         self._load_sidecar()
         self.reload(force=True)
@@ -220,10 +231,16 @@ class Corpus:
     def reload(self, force: bool = False):
         _t0 = time.time()
         with self._lock:
-            if not force and not self._needs_rebuild() \
+            self._withdrawn_ids = {str(r.get("id"))
+                                   for r in self.withdrawals("")}
+            # a ledger-only change also matters: a served id that has just
+            # been withdrawn must leave the feed on the next call, without
+            # waiting for a manifest change or a restart
+            hit = any(r in self._by_id for r in self._withdrawn_ids)
+            if not force and not hit and not self._needs_rebuild() \
                     and not self._has_new_bytes():
                 return
-            if self._needs_rebuild():
+            if self._needs_rebuild() or hit:
                 self._reset()
             try:
                 if self.cfg.get("kind") == "docs":
@@ -344,8 +361,7 @@ class Corpus:
         _raw_id = row.get(self.cfg["id_field"]) or row.get("url")
         if not _raw_id:
             self._vstats["id_hashed"] += 1
-        rid = str(_raw_id) if _raw_id else hashlib.sha256(
-            json.dumps(row, sort_keys=True).encode()).hexdigest()[:16]
+        rid = row_id(row, self.cfg["id_field"])
         tf = self.cfg.get("title_field", "")
         tfs = tf if isinstance(tf, list) else [tf]
         title = next((str(_field_get(row, k)) for k in tfs
@@ -408,6 +424,12 @@ class Corpus:
 
     def _append(self, rec: dict) -> dict:
         rid, h = rec["id"], rec.get("_chash", "")
+        if rid in self._withdrawn_ids:
+            # Belt (passthrough ruling 2026-12-05): a withdrawn record is
+            # never re-served — even if its row reappears in a manifest
+            # (restore-and-re-apply). The withdrawal ledger is the truth for
+            # what was withdrawn; its seq stays retired (permanent hole).
+            return rec
         ent = self._persist.get(rid)
         if ent is not None:
             rec["seq"] = ent[0]                  # stable across rebuilds
