@@ -606,6 +606,78 @@ class Corpus:
                 continue
             self._append(rec)
 
+    def seq_page(self, after_seq: int, limit: int, sel=None):
+        """The bulk feed resumed by stable seq (the withdrawal-proof resume).
+
+        Returns (batch, start_pos, next_after_seq, max_seq): records with
+        `seq > after_seq`, in seq order — permanent holes are skipped. `seq`
+        is stable and never reused, so a withdrawal cannot move the resume
+        point (unlike position `cursor`, whose indices compact when records
+        are withdrawn). `next_after_seq` is the last seq delivered — pass it
+        as the next `after_seq` — unless nothing live remains above it, in
+        which case it jumps to `max_seq` (everything left in the issued range
+        is permanent holes). Completion check: `next_after_seq == max_seq`,
+        where `max_seq` is the highest seq ever issued, withdrawn records
+        included.
+        """
+        sel = self.records if sel is None else sel
+        max_seq = self._next_seq - 1
+        start = bisect.bisect_left(sel, after_seq + 1, key=lambda r: r["seq"])
+        batch = sel[start:start + max(1, limit)]
+        if batch:
+            nxt = batch[-1]["seq"]
+            if start + len(batch) >= len(sel):
+                # no live records remain above this batch: everything up to
+                # max_seq is permanent holes, so the caller is current now
+                nxt = max(nxt, max_seq)
+        else:
+            nxt = max_seq if max_seq > after_seq else after_seq
+        return batch, start, nxt, max_seq
+
+    # -- withdrawal ledger (who withdrew what, when, why) --------------------
+    # Append-only, written by the WITHDRAWING actor (the retention cull /
+    # quarantine scripts) as one row per id: {"id", "seq", "withdrawn_at",
+    # "withdrawn_reason"}. The manifest is the truth for what is SERVED; this
+    # ledger is the truth for what was WITHDRAWN — that is what lets
+    # `changes()` tell a deleted record from one never served. A row that
+    # leaves a manifest without a ledger row is a silent hole (pre-2026-12-05
+    # withdrawals are in that class unless backfilled).
+    def _withdrawn_path(self) -> str:
+        d = self.cfg.get("state_dir") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "state")
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, self.name + ".withdrawn.jsonl")
+
+    def withdrawals(self, since: str = "") -> list:
+        """Every recorded withdrawal with withdrawn_at > since, oldest first.
+
+        Read per call (the cull appends while the server runs); last row per
+        id wins, matching the sidecar's last-line-per-id semantics. Rows pass
+        through as recorded — the consumer contract keys are withdrawn_at +
+        withdrawn_reason, and nothing is invented for rows that lack them.
+        """
+        by_id = {}
+        try:
+            with open(self._withdrawn_path()) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if r.get("id") is not None:
+                        by_id[str(r["id"])] = r
+        except FileNotFoundError:
+            return []
+        out = [r for r in by_id.values()
+               if str(r.get("withdrawn_at") or "") > since]
+        out.sort(key=lambda r: (str(r.get("withdrawn_at") or ""),
+                                r.get("seq") if isinstance(r.get("seq"), int)
+                                else -1))
+        return out
+
     # -- freshness (data-about-the-data, computed from internal timestamps) --
     def freshness(self) -> dict:
         if self._fresh_cache is None or self._fresh_cache[0] != self._gen:
@@ -618,6 +690,7 @@ class Corpus:
         return {
             "records": len(self.records),
             "ingest_cursor": len(self.records),
+            "max_seq": self._next_seq - 1,
             "date_from": dates[0] if dates else None,
             "date_to": dates[-1] if dates else None,
             "arrivals_last_24h": len(arr) - bisect.bisect_right(arr, cutoff),

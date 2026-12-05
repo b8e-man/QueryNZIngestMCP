@@ -174,6 +174,82 @@ check("corr: updated_at stable across a fresh load",
       c8b.records[0]["updated_at"] == "2026-11-28T00:00:00+00:00",
       c8b.records[0]["updated_at"])
 
+# 9. the withdrawal-proof seq feed: after_seq / max_seq / withdrawal ledger.
+#    seq is stable and never reused; a withdrawal is a permanent hole the feed
+#    skips; the ledger (written by the withdrawing actor) is what makes the
+#    withdrawal VISIBLE — a row that leaves a manifest with no ledger row is a
+#    silent hole (the pre-mechanism class).
+f9 = os.path.join(TMP, "recs9.jsonl")
+write_jsonl(f9, [row("u1"), row("u2"), row("u3"), row("u4")])
+c9 = Corpus("t-seqfeed", cfg_for(f9))
+check("seqfeed: max_seq = highest seq ever issued",
+      c9.freshness()["max_seq"] == 3, c9.freshness()["max_seq"])
+b, start, nxt, ms = c9.seq_page(-1, 10)
+check("seqfeed: after_seq=-1 delivers all, completes",
+      [r["id"] for r in b] == ["u1", "u2", "u3", "u4"]
+      and nxt == ms == 3, (start, nxt, ms))
+b, start, nxt, ms = c9.seq_page(-1, 2)
+check("seqfeed: limit paging, next = last delivered",
+      [r["seq"] for r in b] == [0, 1] and nxt == 1 and ms == 3, (nxt, ms))
+b, start, nxt, ms = c9.seq_page(1, 10)
+check("seqfeed: resume past a seq delivers only above it",
+      [r["seq"] for r in b] == [2, 3] and nxt == 3, (nxt, ms))
+
+# withdrawal of the MIDDLE record: manifest rewritten without u2, actor wrote
+# the ledger row. The feed skips the hole; the hole is visible in the ledger.
+wd9 = os.path.join(STATE, "t-seqfeed.withdrawn.jsonl")
+write_jsonl(f9, [row("u1"), row("u3"), row("u4")])
+write_jsonl(wd9, [{"id": "u2", "seq": 1, "withdrawn_at": "2026-12-05T00:00:00+00:00",
+                   "withdrawn_reason": "retention window expired"}])
+c9.reload()
+b, start, nxt, ms = c9.seq_page(-1, 10)
+check("seqfeed: hole skipped, seqs stable after withdrawal",
+      [r["seq"] for r in b] == [0, 2, 3] and nxt == 3 == ms,
+      ([r["seq"] for r in b], nxt, ms))
+w = c9.withdrawals("")
+check("withdrawals: ledger row served with the contract keys",
+      len(w) == 1 and w[0]["id"] == "u2"
+      and w[0]["withdrawn_at"] == "2026-12-05T00:00:00+00:00"
+      and w[0]["withdrawn_reason"] == "retention window expired", w)
+check("withdrawals: since filter",
+      c9.withdrawals("2026-12-05T00:00:00+00:00") == []
+      and len(c9.withdrawals("2026-12-04")) == 1)
+with open(wd9, "a") as f:
+    f.write(json.dumps({"id": "u2", "seq": 1,
+                        "withdrawn_at": "2026-12-05T01:00:00+00:00",
+                        "withdrawn_reason": "re-issued reason"}) + "\n")
+w = c9.withdrawals("")
+check("withdrawals: last line per id wins (sidecar semantics)",
+      len(w) == 1 and w[0]["withdrawn_at"] == "2026-12-05T01:00:00+00:00", w)
+
+# tail holes: u4 (the top seq) withdrawn too -> an empty batch past the live
+# top completes at max_seq instead of crawling the hole range forever.
+write_jsonl(f9, [row("u1"), row("u3")])
+with open(wd9, "a") as f:
+    f.write(json.dumps({"id": "u4", "seq": 3,
+                        "withdrawn_at": "2026-12-05T02:00:00+00:00",
+                        "withdrawn_reason": "retention window expired"}) + "\n")
+c9.reload()
+b, start, nxt, ms = c9.seq_page(2, 10)
+check("seqfeed: tail holes -> empty batch, next == max_seq (done)",
+      b == [] and nxt == ms == 3, (nxt, ms))
+b, start, nxt, ms = c9.seq_page(-1, 10)
+check("seqfeed: batch reaching the last live record completes over tail holes",
+      [r["seq"] for r in b] == [0, 2] and nxt == ms == 3, ([r["seq"] for r in b], nxt, ms))
+check("seqfeed: max_seq unchanged by withdrawals (never renumbered)",
+      c9.freshness()["max_seq"] == 3 and len(c9.records) == 2)
+
+# a row that leaves the manifest WITHOUT a ledger row: silent hole (documented
+# contract — the ledger is the only withdrawal signal).
+write_jsonl(f9, [row("u1"), row("u3")])
+write_jsonl(f9, [row("u1")])
+c9.reload()
+b, start, nxt, ms = c9.seq_page(-1, 10)
+check("withdrawals: ledger-less removal is a silent hole",
+      [r["id"] for r in b] == ["u1"]
+      and [x["id"] for x in c9.withdrawals("")] == ["u2", "u4"],
+      [x["id"] for x in c9.withdrawals("")])
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 if FAILS:

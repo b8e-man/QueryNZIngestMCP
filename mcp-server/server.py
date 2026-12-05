@@ -73,10 +73,14 @@ mcp = MCPServer(
     instructions=("The contents of NZ government-publication corpora: records, "
                   "counts, date ranges, freshness and statistics. Consumers may "
                   "ingest the full corpus through the `records` tool (stable arrival "
-                  "order, resumable cursor; new records land at the end). Each record "
+                  "order; resumable either by position `cursor` or by stable "
+                  "`after_seq`, which no withdrawal can move — `corpora()` reports "
+                  "each corpus's `max_seq`, and completion is "
+                  "`next_after_seq == max_seq`). Each record "
                   "carries capture provenance (as-received hash, fetch time, HTTP "
                   "status); model-made fields are named in an `annotation` block; "
-                  "`updated_at` moves when a record changes."))
+                  "`updated_at` moves when a record changes; `changes()` reports "
+                  "withdrawals with withdrawn_at + withdrawn_reason."))
 
 
 def _fresh(name: str) -> Corpus:
@@ -171,8 +175,12 @@ def corpora() -> dict:
     """READ (inventory). What the database holds, per corpus: record count,
     date range, the ingestion cursor (= record count; records are appended in
     stable arrival order), and freshness — how many records landed in the last
-    24 hours and when the newest arrived. Read this first; poll it to detect
-    fresh records, then pull them with `records`."""
+    24 hours and when the newest arrived. `max_seq` is the highest seq ever
+    issued for the corpus (withdrawn records included) beside the live count;
+    resume the bulk feed from it with `records(after_seq=...)` — completion is
+    `next_after_seq == max_seq`. `ingest_cursor` is the count of records
+    currently served and can decrease after a withdrawal. Read this first;
+    poll it to detect fresh records, then pull them with `records`."""
     t0 = time.time()
     out = []
     for name in CFG["corpora"]:
@@ -193,7 +201,8 @@ def corpora() -> dict:
 
 @mcp.tool()
 def records(corpus: str, cursor: int = 0, limit: int = 50,
-            include_text: bool = True, doc_type: str | None = None) -> dict:
+            include_text: bool = True, doc_type: str | None = None,
+            after_seq: int | None = None) -> dict:
     """READ (bulk ingestion). The corpus in stable arrival order, paginated.
     `cursor` is the number of records already ingested (0 = start); each
     response returns the next batch and `next_cursor`. When `next_cursor`
@@ -204,7 +213,16 @@ def records(corpus: str, cursor: int = 0, limit: int = 50,
     an annotation block. Set include_text=false for a metadata-only pass.
     `doc_type` filters to one document type (e.g. judgment_pdf,
     media_release) on corpora that declare a doc_type_field; the cursor
-    then counts positions within the filtered set."""
+    then counts positions within the filtered set.
+    `after_seq` is the withdrawal-proof resume (preferred for bulk pulls):
+    pass the last seq you took and you get records with seq greater than it,
+    in seq order, with `next_after_seq` to pass next and `max_seq` (highest
+    seq ever issued, withdrawn records included) from `corpora()`. seq is
+    stable and never reused, so a withdrawal cannot move the resume point —
+    while `cursor` counts positions over the records still served and those
+    positions compact after a withdrawal. Start with after_seq=-1; your
+    completion check is `next_after_seq == max_seq`. The legacy `cursor`
+    parameters keep working unchanged."""
     t0 = time.time()
     if corpus not in CORPORA:
         return {"error": f"unknown corpus {corpus!r}", "available": list(CORPORA)}
@@ -218,6 +236,19 @@ def records(corpus: str, cursor: int = 0, limit: int = 50,
             return {"error": f"corpus {corpus!r} declares no doc_type_field",
                     "corpus": corpus}
         sel = [r for r in c.records if r["fields"].get(dtf) == doc_type]
+    if after_seq is not None:
+        after_seq = int(after_seq)
+        batch, start, next_after, max_seq = c.seq_page(after_seq, lim, sel)
+        out = [_rec_out(r, include_text, corpus) for r in batch]
+        meter("records", {"corpus": corpus, "after_seq": after_seq,
+                          "doc_type": doc_type},
+              len(out), (time.time() - t0) * 1000)
+        return {"corpus": corpus, "total": len(sel), "doc_type": doc_type,
+                "after_seq": after_seq, "next_after_seq": next_after,
+                "max_seq": max_seq, "cursor": start,
+                "next_cursor": start + len(out),
+                "schema_hash": c.schema()["schema_hash"],
+                "records": out}
     batch = sel[cursor:cursor + lim]
     out = [_rec_out(r, include_text, corpus) for r in batch]
     meter("records", {"corpus": corpus, "cursor": cursor, "doc_type": doc_type},
@@ -236,7 +267,11 @@ def changes(corpus: str, since: str, cursor: int = 0, limit: int = 100,
     (updated_at, seq) order, paginated like `records`. `since` is an ISO
     stamp taken from a previous response's updated_at. Page with
     `next_cursor` until empty, then poll again with the newest updated_at
-    seen as the next `since`."""
+    seen as the next `since`. Withdrawals appear in `events` carrying
+    `withdrawn_at` + `withdrawn_reason`, so a client can tell a deleted
+    record (a permanent seq hole, never renumbered) from one never served —
+    poll with the newest stamp seen from either records' `updated_at` or
+    events' stamps."""
     t0 = time.time()
     if corpus not in CORPORA:
         return {"error": f"unknown corpus {corpus!r}", "available": list(CORPORA)}
@@ -270,8 +305,13 @@ def changes(corpus: str, since: str, cursor: int = 0, limit: int = 100,
                         events.append(e)
         except OSError:
             pass
-        events.sort(key=lambda e: e.get("detected_at", ""))
-        events = events[cursor:cursor + lim]
+    # withdrawals (the retention cull's ledger): one event per withdrawn id,
+    # keyed withdrawn_at + withdrawn_reason — merged into the same stream so
+    # one `since` cursor covers both.
+    events.extend(c.withdrawals(since))
+    events.sort(key=lambda e: str(e.get("withdrawn_at")
+                                  or e.get("detected_at") or ""))
+    events = events[cursor:cursor + lim]
     meter("changes", {"corpus": corpus}, len(out), (time.time() - t0) * 1000)
     return {"corpus": corpus, "since": since, "total": len(sel),
             "cursor": cursor, "next_cursor": cursor + len(out),
