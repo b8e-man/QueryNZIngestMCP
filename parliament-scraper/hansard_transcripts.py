@@ -53,7 +53,7 @@ DEFAULT_FROM = "2024-01-01"
 # Sitting days from this date onward are already enumerated in the
 # hansard_debates.jsonl day-PDF walk — days before it need a calendar scan.
 SCAN_CUTOFF = "2024-01-20"          # unused placeholder, replaced dynamically
-PACING_S = 2.0
+PACING_S = 5.0
 RETRIES = 2
 SRC = "https://hansard.parliament.nz/api/data/daily/{d}"
 SRC_TRANSCRIPT = "https://hansard.parliament.nz/api/resources/transcript/{d}"

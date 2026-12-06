@@ -115,7 +115,7 @@ class Walk:
         self.only_courts, self.only_years = courts, years
         self._land = land
         self.counts = {"requests": 0, "listing_pages": 0, "listed": 0, "landed": 0, "skipped_mcp": 0,
-                       "skipped_held": 0, "absent": 0, "new_files": 0}
+                       "skipped_held": 0, "absent": 0, "new_files": 0, "not_pdf": 0}
         self.mcp_urls = self._mcp_urls()
         self.held = {r[0] for r in conn.execute(f"SELECT url FROM {schema}.own_files").fetchall()}
 
@@ -124,6 +124,21 @@ class Walk:
                                  (self.mcp_schema,)).fetchone():
             return set()
         return {r[0] for r in self.conn.execute(f"SELECT DISTINCT url FROM {self.mcp_schema}.files WHERE corpus = 'courts'")}
+
+    #: every failed read appends one row here and is never got past (the
+    #: consumer's standing rule); the walk continues behind it.
+    GAP_LEDGER = "/opt/data/querynz-estate/gaps/courts-own-capture.jsonl"
+
+    def gap_row(self, url: str, court, year, why: str) -> None:
+        try:
+            import os
+            os.makedirs(os.path.dirname(self.GAP_LEDGER), exist_ok=True)
+            with open(self.GAP_LEDGER, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"source": self.SOURCE, "url": url, "court": court,
+                                    "year": year, "reason": why,
+                                    "at": self.now().isoformat(timespec="seconds")}) + "\n")
+        except Exception:
+            pass
 
     # ── the budget ──────────────────────────────────────────────────────────────────────────────────────────────
     def spent(self) -> str:
@@ -213,7 +228,22 @@ class Walk:
             self.counts["absent"] += 1
         else:
             if not body.startswith(b"%PDF"):
-                raise Stop("a decision's address answered something that is not a PDF: a failed read")
+                # the address answered something that is not a PDF. A failed
+                # read, but never the run's end: the walk stops dead here
+                # night after night otherwise (every qv4-courts-jdo-capture
+                # run since 2026-11-27 died on one HIGH COURT address and
+                # nothing landed past it). The address is ledgered, recorded
+                # not_pdf (never re-fetched, never got past another way) and
+                # the walk goes on to the courts behind it.
+                self.gap_row(url, court, year,
+                             "a decision's address answered something that is not a PDF")
+                self.conn.execute(f"INSERT INTO {self.schema}.own_files (url, source, court, year, listing, status) "
+                                  f"VALUES (%s, %s, %s, %s, %s, 'not_pdf') ON CONFLICT (url) DO NOTHING",
+                                  (url, self.SOURCE, court, year, listing_sha))
+                self.counts["not_pdf"] += 1
+                self.held.add(url)
+                self.conn.commit()
+                return False
             sha = self.land(body, url, "application/pdf")
             self.conn.execute(f"INSERT INTO {self.schema}.own_files (url, source, court, year, listing, sha256, bytes, "
                               f"status) VALUES (%s, %s, %s, %s, %s, %s, %s, 'landed') ON CONFLICT (url) DO NOTHING",
@@ -290,7 +320,10 @@ class Walk:
             stopped = str(b)
         except Stop as s:
             stopped, ok = f"a failed read: {s}", False
-            self.conn.rollback()
+            try:
+                self.conn.rollback()
+            except AttributeError:
+                pass      # the Conn shim has no rollback; its transactions commit per file
         out = {**self.counts, "ok": ok, "stopped": stopped}
         self.log(f"courts own capture ({self.NAME}): " + ", ".join(f"{k} {v}" for k, v in out.items()))
         return out
@@ -477,7 +510,10 @@ class FinderWalk(Walk):
             stopped = str(b)
         except Stop as e:
             stopped, ok = f"a failed read: {e}", False
-            self.conn.rollback()
+            try:
+                self.conn.rollback()
+            except AttributeError:
+                pass
         out = {**self.counts, "ok": ok, "stopped": stopped}
         self.log(f"courts own capture ({self.NAME}): " + ", ".join(f"{k} {v}" for k, v in out.items()))
         return out
