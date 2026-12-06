@@ -640,6 +640,43 @@ corpora:
     title_field: url
     record_file: /opt/data/parliament-scraper/data/hansard_transcripts.jsonl
     freshness_sla_hours: 168
+
+  estate-whitepages:
+    label: "White Pages (whitepages.co.nz) — sitemaps, listing pages, Wayback CDX row sets and archived captures, whole as fetched"
+    source_category: directories
+    kind: records
+    id_field: sha256
+    date_field: [fetched_at]
+    title_field: url_final
+    doc_type_field: kind
+    file_fields: [file]
+    record_file: /opt/data/querynz-estate/sources/whitepages/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/whitepages
+    freshness_sla_hours: 24
+  estate-yellow:
+    label: "Yellow (yellow.co.nz + yellowpages.co.nz) — live probe lines, Wayback CDX row sets and archived captures, whole as fetched"
+    source_category: directories
+    kind: records
+    id_field: sha256
+    date_field: [fetched_at]
+    title_field: url_final
+    doc_type_field: kind
+    file_fields: [file]
+    record_file: /opt/data/querynz-estate/sources/yellow/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/yellow
+    freshness_sla_hours: 24
+  council-meetings:
+    label: "NZ council meeting documents — agendas + minutes whole as fetched (attachments land as the collection waves run; all 78 councils)"
+    source_category: council-governance
+    kind: records
+    id_field: id
+    date_field: [meeting_date, updated_at]
+    title_field: body
+    doc_type_field: kind
+    file_fields: [file]
+    record_file: /opt/data/nz-councils/data/*/manifest.jsonl
+    path_root: /opt/data/nz-councils
+    freshness_sla_hours: 24
 # The `gaps` tool: completeness measurement against the NZLII comparison
 # index. NZLII is a COMPARISON source only (metadata IDs, never content):
 # the Wayback CDX index of nzlii.org case URLs, where the URL number IS the
