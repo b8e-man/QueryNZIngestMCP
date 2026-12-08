@@ -63,9 +63,7 @@ PY
 
 if [ "$MODE" = "a" ] || [ "$MODE" = "all" ]; then
   PROBE_USED=$(used_today listing-probe)
-  CAP_USED=$(used_today capture)
   PROBE_BUDGET=$(( BUDGET > PROBE_USED ? BUDGET - PROBE_USED : 0 ))
-  CAP_BUDGET=$(( BUDGET > CAP_USED ? BUDGET - CAP_USED : 0 ))
 
   # Weekly block: sitemap universe refresh + the one polite yellow re-ask.
   if [ ! -f "$STAMP" ] || [ -n "$(find "$STAMP" -mtime +6)" ]; then
@@ -75,12 +73,33 @@ if [ "$MODE" = "a" ] || [ "$MODE" = "all" ]; then
   fi
 
   run directories_listing_probe.py "$PROBE_BUDGET"
+fi
+
+if [ "$MODE" = "c" ] || [ "$MODE" = "all" ]; then
+  # captures-only tick (moved out of mode a: probes+captures together
+  # measured past the scheduler's 4800s no_agent cap). Newest-first queue;
+  # the stage's own 3900s deadline stops it clean and it resumes next tick.
+  CAP_USED=$(used_today capture)
+  CAP_BUDGET=$(( BUDGET > CAP_USED ? BUDGET - CAP_USED : 0 ))
   run directories_captures.py "$CAP_BUDGET"
 fi
 
 if [ "$MODE" = "b" ] || [ "$MODE" = "all" ]; then
   run directories_cdx_walk.py 150
+  run directories_cdx_reask.py 50
   run directories_cc_walk.py 50
+fi
+
+if [ "$MODE" = "d" ] || [ "$MODE" = "all" ]; then
+  # tick D (04:00 NZ): ceilings top-up. Per-NIGHT ceilings are the SUM of
+  # ticks B+C+D: web.archive.org 850 (CDX 200 + re-ask 50 + captures 600),
+  # index.commoncrawl.org 200, captures 600. One connection per host, 5 s
+  # floor throughout (their ~1 rps guidance honoured upward).
+  run directories_cdx_walk.py 50
+  run directories_cc_walk.py 150
+  CAP_USED=$(used_today capture)
+  CAP_BUDGET=$(( BUDGET > CAP_USED ? BUDGET - CAP_USED : 0 ))
+  run directories_captures.py "$CAP_BUDGET"
 fi
 
 NEW=$(tail -n +$((START + 1)) "$LOG" | grep -c "landed" || true)

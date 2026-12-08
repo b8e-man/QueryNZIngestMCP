@@ -5,6 +5,7 @@ documents: one entry per (original, digest) pair not yet captured. Each
 capture lands whole as fetched (kind=capture) with its archive, timestamp,
 original URL and CDX digest in extra, so every version dates itself.
 """
+import os
 import sys
 
 sys.path.insert(0, "/opt/data/scripts")
@@ -29,6 +30,10 @@ def build_queue(corpus):
             if key in captured:
                 continue
             queue.append((original, digest, ts, mimetype, statuscode, length))
+    # NEWEST-FIRST (Arthur's preference, 2026-12-07): the most recent
+    # captures gather first; older eras trickle in as backfill. ts is a
+    # fixed-width stamp so lexicographic order is chronological.
+    queue.sort(key=lambda q: q[2], reverse=True)
     return queue, captured
 
 
@@ -36,6 +41,11 @@ def main():
     sample_mode = len(sys.argv) > 1 and sys.argv[1] == "--sample"
     budget = int(sys.argv[2]) if sample_mode and len(sys.argv) > 2 else (
         int(sys.argv[1]) if len(sys.argv) > 1 and not sample_mode else 200)
+    # wall-clock guard: stop cleanly BEFORE the scheduler's 4800s no_agent
+    # hard-kill and resume next tick (state saved on exit; under-running a
+    # per-night ceiling is fine, exceeding the cap is the breach)
+    import time as _time
+    deadline = _time.monotonic() + float(os.environ.get("DIR_CAPTURE_DEADLINE_S", "3900"))
     per_corpus = [("whitepages", "whitepages.co.nz"), ("yellow", "yellow.co.nz"),
                   ("yellow", "yellowpages.co.nz")]
     used = 0
@@ -49,6 +59,11 @@ def main():
         for original, digest, ts, mimetype, statuscode, length in hostq:
             if used >= budget or n >= budget:
                 break
+            if _time.monotonic() > deadline:
+                print("capture deadline reached; state saved, resuming next tick")
+                dl.save_state(corpus, "captured_pairs.json", captured)
+                print("captures done, fetches used: %d" % used)
+                return 0
             # id_ raw form
             cap_url = ("https://web.archive.org/web/" + ts + "id_/" + original)
             r = dl.http_get(cap_url, "capture", corpus)
@@ -74,6 +89,8 @@ def main():
             if not row.get("dedup"):
                 print("capture landed %s ts=%s -> %s (%d bytes)"
                       % (original, ts, row.get("sha256"), row.get("size", 0)))
+            if used % 20 == 0:
+                dl.save_state(corpus, "captured_pairs.json", captured)
             if sample_mode:
                 break  # one capture per corpus in sample mode
         dl.save_state(corpus, "captured_pairs.json", captured)

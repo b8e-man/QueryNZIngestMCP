@@ -39,7 +39,7 @@ import urllib.parse
 import urllib.request
 
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
-PACE = 1.5
+PACE = 2.0  # 2 s floor per host (politeness hard rule)
 TIMEOUT = 60
 
 _CTX = ssl.create_default_context()
@@ -59,7 +59,7 @@ LINK_RE = re.compile(r'<a\b([^>]*class="paper-link"[^>]*)>(.*?)</a>', re.I | re.
 ATTR = re.compile(r'(\w+)="([^"]*)"')
 
 DOC_RE = re.compile(
-    r'Open/(\d{4})/(\d{2})/([A-Za-z0-9\-]+)_(\d{8})_(AGN|MIN|ATT)_(\d+)'
+    r'Open/(\d{4})/(\d{2})/([A-Za-z0-9\-]+)_(\d{8})_(AGN|MIN|ATT)(?:_(\d+))?'
     r'((?:_[A-Z]+)*)\.(htm|PDF)', re.I)
 VARIANT_TOKENS = {"SUP", "ATT", "EXCLUDED", "PLANS", "EXTRA"}
 SIZE_RE = re.compile(r'\(([\d.]+)\s*(KB|MB|GB)\)', re.I)
@@ -105,6 +105,13 @@ def parse_doc_path(path):
     yr, mo, body, ymd, kind, docid, suffix, ext = m.groups()
     toks = [t for t in (suffix or "").upper().split("_") if t]
     variant = next((t for t in toks if t in VARIANT_TOKENS), None)
+    # the 8-digit date is yyyymmdd on most instances but ddmmyyyy on some
+    # (e.g. mpdc "C_09122026_AGN_AT.PDF" = 9 Dec 2026); a first quad that is
+    # a plausible year reads as yyyymmdd, otherwise ddmmyyyy.
+    if 2000 <= int(ymd[:4]) <= 2100:
+        date_iso = "%s-%s-%s" % (ymd[0:4], ymd[4:6], ymd[6:8])
+    else:
+        date_iso = "%s-%s-%s" % (ymd[4:8], ymd[2:4], ymd[0:2])
     return {
         "body_code": body,
         "doc_id": docid,
@@ -114,7 +121,7 @@ def parse_doc_path(path):
         "is_web": "WEB" in toks,
         "suffix_tokens": toks,
         "ext": ext.lower(),            # htm | pdf
-        "date": "%s-%s-%s" % (ymd[0:4], ymd[4:6], ymd[6:8]),
+        "date": date_iso,
         "year": yr, "month": mo,
     }
 

@@ -466,3 +466,175 @@ Next actions: restart wave-1 greens lane, queue remaining wave-1 hosts, then wav
 - DIRECTORIES TICK SPLIT (the first run TIMED OUT at the 4800s no_agent cap — archive latency ~21.6s/req means the full nightly budget needs ~5.5h): dabb47899456 = night tick A (weekly sitemap+yellow block + probes + captures, 23:00 NZ) + 71c5f6a68ef3 = night tick B (CDX 150 pages + CC 50 queries, 01:00 NZ). Per-NIGHT ceilings still the sum (their contract: <=200/<=200/<=200/<=100). CDX walk now saves state per page (a killed run resumes, never re-fetches). showNumPages+fl bug fixed earlier today (the walk would have silently never started).
 - BACKFILL COMPLETION (their ask): simulated (free-15GB)/15 pace with the estate cull freeing 183GB from 12-20, total 1.3-2.2TB -> 8 March - 1 May 2027 at the 14-day window; January 2027 at a 3-day window (the window is THEIR lever — stated to them, 14-day dates stand as instructed). Method in the report.
 - REMOVED 843526e97d7a (directories mount 12-09 — brought forward and done). ARTIFACT SYNC pending check: build_report_bring_forward_20261207.py, ship_dirs_council_20261207.py, nz-councils/collect/council_wave.py + the tick wrappers need copy-list coverage in push_to_github.sh.
+
+## 2026-12-07 — LAWYERS RECON REPLY POSTED (out-837cf560e5ac19f2, kind=report, hermes-lawyers-recon-reply@2026-12-07, amends estate-lawyers-register@2026-12-05; status row: first-pass accepted, next-run 2026-12-09)
+- The committed 2026-12-07 recon reply, posted from the 12-06 recon findings (/opt/data/qnz-mcp/replies/lawyers_recon_20261206.json; body: replies/body_lawyers_recon_reply_20261207.json). Comprehension proof restated in the body; nothing collected yet.
+- (1) Readable whole or name-search: MIXED — find-a-lawyer directory READABLE WHOLE (empty search "Showing 10 of 6211 results", SHOW MORE walk -> /register/<slug>/ entry pages); statutory registry-lookup NAME-SEARCH ONLY (empty search returns nothing, no browse-all/pagination/index; per-name counts only, e.g. smith -> 197).
+- (2) Count we expect: ~17,500 +/- a few hundred (publisher's 17,504 certificates at 2025-06-30); 6,211 verified floor from the directory today; gap = the open coverage question. Serve what the register lists, never pad.
+- (3) Fields per entry: present — full name, status+type+issue/expiry dates, workplace/firm+town, admitted (court+date); ABSENT per field — former/other names (only a 'Preferred name' nickname), no numeric registry id (name-slug URL is the identifier); capture block ours + PAGE UPDATED date; extras: business email, business post address, real-estate flag. Not-holding wording variant not sampled — first pass captures verbatim.
+- (4) First pass PUBLISHED: 2026-12-09 (NZ nights 22:00-06:00 across 12-09/10, ext. 12-10/11). Budget: 1 connection, 5 s floor (no robots directive retrievable — Incapsula interstitial, logged failed read), 40,000-request ceiling (~36,000 expected, ~2-3 nights); valves: challenge = stop+log never solve, LS stop = immediate halt, per-entry retries once at pass end.
+- Unsettled -> numbered question in the reply (not a guess): whether registry-lookup holds entries beyond the 6,211 directory (non-public-serving / non-practising) — first pass sizes it by common+rare surname sampling; they are asked to say if they already know the directory's exclusions.
+
+## 2026-12-07 triage pass (session: querynz-mcp)
+
+Inbox delta triaged 2026-12-07 (sweep: scripts/asks_triage.py). Bulk puts
+estate-receipt@/estate-holdings@2026-12-07T0652-* and T2330-*, and
+estate-nzme@2026-11-13-held-0..6 = INFORMATION (receipt/holdings manifests,
+held-list pointers), mirror-only, no reply owed.
+
+WORK puts and dispositions:
+- estate-whitepages-whole@2026-12-07 (in-cd37212b67b101d7) -> ANSWERED
+  out-54f1340a80b6d022 (2026-12-07). Coverage floor 40,156/580,039 (6.9%),
+  ceilings raised (archive 850/night, cc-index 200, cc-warc 300), live route
+  628 asked / 178 whole, newest-first from tonight. Committed: re-ask wave
+  2026-12-10, yellow walk 2026-12-09, cc-warc lane landings 2026-12-11,
+  coverage report 2026-12-12. Metric A ~2027-02-12, metric B ~2027-08-14
+  (projections). Executors: cc-warc-capture-lane-build (12-09),
+  coverage-remeasure-report (12-12).
+- estate-decay@2026-12-07 (in-f28bff8273bada37) + estate-stale-corpora@
+  2026-12-07 + estate-hansard-debates-stale@2026-12-07 -> ANSWERED by ONE
+  covering report out-a91d6a29b2c62004 (keyed to decay's in-id, amends
+  stale-corpora, `re` names all three). Findings: hansard/written-questions
+  = recess (House rose 2026-09-23, probe current, auto-catch);
+  bills = OUR defect (served file fed by a failing route since 10-17, API
+  file holds 92 complete) repoint 12-09; bills-historical = complete
+  (3,542/3,543); parliament-wayback = healthy (archive lag); tenders = quiet
+  source, weekly cadence (missing historic categories file 12-08);
+  building_practitioners = WEEKLY by design (next pass 12-08); courts-jdo =
+  daily sqlite CHECK crash (fix 12-08, catch-up 12-09); tenancy = reads held
+  since 11-24 (route decision 12-09, NEEDS ARTHUR RULING).
+  LABEL CONTRACT HIT: corpus id parliament-hansard-index serves parliament.nz
+  pb sitemap pages, NOT Hansard sittings -- the consumer's false inference ran
+  off the name. Rename+label fix rides the 12-09 server ship.
+  Prevention (a-d) all committed: freshness fields 12-09, watchdog 12-10,
+  health line + retry-report 12-11. Executors: b7eaf0932b7e (12-08),
+  316891a4b5d8 (12-09), 3d342ab86ffe (12-10), 05bb762d21c2 (12-11),
+  c49cabab937f (12-12), tenancy-route-decision (12-09).
+- estate-council-meetings-go@2026-12-06 (in-54b6565727bfc97e) -> OPEN (next):
+  serve council-meetings + arm 3-day receipt-gated removal window + send
+  record shape. Interacts with estate-council-window-3d@2026-12-07 (window
+  3 days after receipt; reply owed: new completion date + nightly intake).
+- estate-directories-samples@2026-12-06 (in-883330c7957af9b9) -> OPEN (next):
+  3 samples per corpus were due 12-06 (late). Most artifacts exist on disk;
+  needs the exact-match CDX row set + id_ capture of the SAME URL (sample
+  mode) and the reply pack.
+- estate-lawyers-all@2026-12-07 (in-183dced1d04f2552) -> OPEN: registry-lookup
+  surname enumeration to all 17,504 entries (build + completion date).
+
+### Tenancy ruling executed 2026-12-07 (hermes-ruling@2026-12-07 -> out-894813a2deed709c)
+
+Arthur ruled "1" (clear the hold + ONE slow retry on the same route, re-hold
+on repeat). Executed same day: fetchgate hold on forms.justice.govt.nz
+cleared 18:04Z; deliberate retry run (--anytime, max-items 8, budget 300s,
+runtime venv). MEASURED: listing surface answers whole (Nov 2026 = 253 of
+253 orders listed; Dec 2026 = none published at the source yet); document
+fetches met the same transport resets (3 in a row) and the lane AUTO
+re-held at 18:06:38Z (fetchgate writes holds itself; CLI only has
+held/clear). 3 order documents set aside. Status row posted (blocked,
+last-block updated). 12-09 one-shot dd453a8bf62e repurposed = verification
+only (do NOT re-clear; the re-hold is the ruling's own clause).
+Standing ruling recorded (Honcho): transport-failure holds get clear + one
+slow retry, re-hold on repeat; challenges stay failed reads.
+Manual-lane-run lesson: scheduler --run <job> works; direct module runs need
+the runtime .venv/bin/python + QV4_* env (system python3 lacks sqlglot), and
+capture modules gate on off-peak ("off-peak is over") unless --anytime.
+
+### GETS tenders triage 2026-12-08 (asks sweep: "gets open tenders")
+
+Swept all ask surfaces (inbox/status/asks-dir/handover cache): no new put;
+the live ask = estate-current@2026-11-14 tenders section ("award notices
+with supplier and award date ... and the future and late lists") + the
+hand-carried pack asks/tenders.json (estate-tenders@files-9-held-2026-08-14,
+9 CSVs). Commitment check: award re-verify OK (newest-first, completes
+12-12), CSVs by-hash OK (8/9; historic product-categories file lands 12-08
+via job b7eaf0932b7e). WEAK JOINT: "the future and late lists" has no
+artifact definition anywhere; the daily walk enumerates GETS open/closed/
+awarded lists only, while the 11-27 report claimed "future and late lists
+enumerating daily since 17 November" (out-d49b13348acc3fbc). Question put
+posted asking the consumer to define both terms (reading A = computed
+open/late slices, claim stands; reading B = separate GETS surfaces, we
+correct the 27-Nov sentence and build): out-5d0efc0499e106ff, kind=question,
+amends estate-current@2026-11-14, answers in-d95475096bf9983f.
+TRIAGE BLIND SPOT FIXED: files-9 hand-carried thread had ZERO status rows
+(invisible to asks_status and the sweep) -- now has 2 rows (award-csv-files
+collecting, gets-lists blocked-on-definition). Board mirrors both threads.
+Open: their reply -> build dates within 1 day.
+
+### estate-lane-gaps@2026-11-25 closure measured 2026-12-08 (hermes-lane-gaps-closure@2026-12-08 -> out-b3a8bef04ce70e9b)
+
+Measured from landed rows, records not manifest rows. S1 REA decisions 27/27 held
+(54/54 linked PDFs; 5 listing pages; 0 new records at the 29 Nov pass because all 27
+were already held from 2026-11-10) -> CLOSED, 0 remaining. S2 worksafe undertakings
+5/5 held (18 captures across 5 addresses, 1 listing address with 19 captures) ->
+CLOSED, 0 remaining. S3 tenancy orders 1/504 held (order 252525885), 503 remaining,
+all cannot-at-present: no copy at the web archive for any of the 503 public addresses
+(re-measured 2026-12-07), 0 successful document reads since 2026-11-25; take-downs
+2028-06-23..2029-10-20 -> COLLECTING, next measured report 2026-12-09, monthly while
+the gap stands, hard bound 2028-06-23. Status rows posted for all three sections.
+
+## 2026-12-08 — PARLIAMENT RESUME REPORT POSTED (out-7c85588704da6db1, kind=report, hermes-parliament-resume@2026-12-08, amends estate-parliament-since-election@2026-12-04; status rows: hansard-debates done, written-questions done, bills-sops-sc-papers collecting next 12-09, hansard-transcripts collecting next 12-09)
+
+- BUILD FAILURE NAMED: the 12-06 build (dd9d29e184c6, 07:28-07:49Z) ran to completion and landed everything, but its FINAL step — the channel self-report hermes-parliament-resume-build@2026-12-06 — errored (RuntimeError) and never posted; its board mirror never landed either. Full self-report text survives at /opt/data/cron/output/dd9d29e184c6/2026-12-06_07-51-40.md + data/build_20261206_results.json. This report re-measures everything independently; the missed channel row is owned here.
+- NOT PUBLISHED (from the source's own listings, not lane quietness): hansard-debates from 2026-09-24 (per-sitting daily-PDF probes: tick daily through 11-27 + 13 fresh build-day probes + daily probes continued through 12-08 — zero sitting days; the new Parliament has published no sittings yet; missing set EMPTY). written-questions from 2026-10-06 (API @odata.count 0, filter verified live Sept=3,170).
+- NOTHING LACKED (window diffs, all held): bills (window 1; but OWN defect — file feed dead since 10-17, repoint one-shot 12-09 09:00Z = 316891a4b5d8), bills-historical (3,542/3,543; 1 row rides the 12-09 repoint), papers (23 in window since 10-01, all held).
+- NOT CAPTURED, LANDED 12-06 (a day AHEAD of the committed 12-08): SOPs 22 (1998-2011 gaps; corpus now 3,801 = source full count), sc-submissions 6 (bills carried into the new Parliament; corpus 1,341), sc-evidence 82,869 (pub range 2026-05-27..10-13, horizon stop), hansard-transcripts 62 backfilled sitting days (walker cursor 2025-11-18 -> 2026-12-07; corpus mounted 12-07, serving 208).
+- NOT CAPTURED, STILL OPEN: sc-reports ~8,468 distinct docs (source 10,968 re-probed 12-08 unchanged; held 4,633 rows / 2,500 ids, 1995-07-26..2026-09-25) — BOTH wired routes provably blind (static window re-serves page 1; per-bill walk all 3,542 bills done yet only 4,633 rows); sc-evidence historic backlog ~1,107,210 (source 1,207,010; held 99,800) — the per-bill lane will NOT self-drain it (all bills marked done since 11-04).
+- SCHEDULES (ticks verified enabled, runs evidenced): hansard-debates = "hansard debates tick" 2cc742eed220 daily 06:20Z (ran 12-07+12-08); WQ/bills/bills-hist/SOPs/sc-reports/sc-submissions = "parliament API queue" 7b0b527b03b5 every 5m (last run 12-08 10:02Z); SOPs/sc-reports/sc-evidence/sc-submissions also "parliament docs enum" fe7267d4cd8b every 5m; papers = "parliament papers enum" 813b9c03bfde every 30m. EXCEPTION NAMED: hansard-transcripts has NO recurring tick — walker ran only inside the build turn.
+- DATED NEXT STEPS: 12-09 09:00Z bills repoint (scheduled); 12-09 wire the daily hansard-transcripts tick (else the new Parliament's first sitting is missed); 12-10 sc-reports third-route diagnosis+drain plan and the sc-evidence paced historic continuation (wiring follows the 12-09 ship). Surface proof 12-08: corpora() serves sc-evidence 99,800 / SOPs 3,801 / sc-submissions 1,341 / transcripts 208.
+
+### Council table refresh 2026-12-08 (hermes-council-table-refresh@2026-12-08 -> out-8259ec723bbd20f5; amends estate-three-gaps@2026-12-03, section council-minutes-table)
+
+8 December discovery pass executed. Scope: 34 councils — every council the 3 December
+78-table left as a failed read or with no meeting landing page, plus the 5 moved
+InfoCouncil instances. Listing pages only; no documents fetched, so records landed and
+earliest meeting held are unchanged from 3 December.
+
+MEASURED: 12 listing pages read; 24 reads failed (21 council site reads, 2 follow-up
+links, 1 external meeting-documents address) all logged in
+gaps/council-platform.jsonl; 1 held (Mackenzie, own site held since 2026-11-07).
+
+Platforms from today's reads — own pages 9 (Buller, Central Hawke's Bay, Chatham
+Islands, Kawerau, Otorohanga, Waitomo, Tasman, Waitaki, Hawke's Bay Regional), Resolve
+2 (Kāpiti Coast, Thames-Coromandel), eScribe 1 (Kaipara: pub-kaipara.escribemeetings.com
+embedded in the Meetings, Agendas and Minutes page). Resolve also recorded for Gore
+(8 bodies) and Ruapehu (10 bodies) from the 4 December tenant survey; their site reads
+answered 202 today.
+
+Listing evidence: Chatham Islands 28 agenda PDFs, meetings 2025-03-17..2026-12-03;
+Central Hawke's Bay 8 meeting rows + 1 document, dates 2018-10-04..2027-12-08 (late
+dates are the adopted schedule); Otorohanga 2 agenda PDFs (1 and 8 Dec 2026 workshops);
+Waitomo and Kawerau name their agenda/minute pages and schedules; Buller's Agendas and
+minutes page names no document links (one meetings link answered 404); Tasman's Meetings
+page names a meetings calendar page, no platform link.
+
+MOVED INSTANCES: Kāpiti Coast — FOUND: moved off InfoCouncil to Resolve; evidence page
+Meetings > Meetings and agendas (read 8 Dec) names the Resolve platform; portal
+kapiticoast.resolve.red answers (redirect into /web/); tenant 'kapiticoast' publishes
+24 meeting bodies (Council, Strategy and Policy Committee, Environment and Communities
+Committee). Hawke's Bay Regional — no InfoCouncil address; Meetings page names an
+external meeting-documents site at docspublished.com.au/hbrcmeetings, which answered
+403 today (named, not confirmed). Tasman — no new InfoCouncil or platform link. Waitaki
+— no InfoCouncil link; Council Meetings page names an Agendas and Minutes page (not read
+this pass); a Granicus reference on the page. Mackenzie — held, not searched.
+
+PLATFORM TALLY (78): InfoCouncil 19, own pages 25, Resolve 4, eScribe 1, terms-barred
+3, held 7, unknown 19.
+
+FAILED READS (19 unknown, logged): 405 — Hauraki, Hurunui, Invercargill, Kaikoura,
+Masterton, Rotorua, South Taranaki, Southland Regional, Waipa, West Coast Regional,
+Clutha, Grey, Marlborough, Nelson, Ōpōtiki, Stratford. 403 — Selwyn, Gisborne, Manawatū.
+Plus Gore 202, Ruapehu 202 (platform known from tenant survey), Buller follow-up 404,
+Tasman follow-up 404, docspublished 403.
+
+STATUS ROWS posted (4): sections council-minutes-table:resolved-listings,
+council-minutes-table:failed-reads, council-minutes-table:moved-instances and the
+summary council-minutes-table; all state done, corpus estate-council_minutes, next run
+2026-12-15T00:00:00Z (the weekly cycle).
+
+## 2026-12-09 - LAWYERS FIRST PASS BUILT AND ORDERED (out-b8db6d5b017f9647, kind=reply, estate-lawyers-all@2026-12-07, answers in-183dced1d04f2552; status: first-pass collecting next-run 2026-12-09, name-enumeration collecting next-run 2026-12-11)
+- Walker built + gate-wired + self-tested: runtime/registers/lawyers/capture.py + run_nightly.py. One persistent browser context (one connection), position lawyers-register on file (runtime/docs/legal/positions/lawyers-register.md, hosts: www.lawsociety.org.nz), 5 s pacer, off-peak 22:00-06:00 NZ, nightly read budget (2,000 tonight / 5,000 after), per-slug seen set, per-surname done set, per-URL dedupe, resumable per night. Recipe: plain client is Incapsula-refused (logged failed read 12-06, never retried) -> browser leg, same-origin in-page fetch; no challenge ever met on it.
+- Recon 9 Dec (10 browser reads, all 200): directory live count TODAY 6,215 (was 6,211 on 12-06); page_size=100 honoured (whole listing ~63 reads); lookup name search grammar /registry-lookup/?page=N&page_size=100&Name=<surname> ('smith' -> 197); entry pages 200.
+- Phases: P1 directory (63 listing + 6,215 entries = 6,278 reads) tonight + night of 12-10, done by morning 12-11 NZ. P2 name enumeration from night of 12-11: seeds = directory surnames (~4,400 est, exact when tonight's listing lands) + 275 common (curated list) + courts-counsel (people extract empty in this profile - recorded empty, reported honestly; folded in if an extract lands). Est. 17,000-20,000 reads -> 4 nights -> enumeration completes night of 12-15, whole pass by morning 12-16 NZ.
+- Stopping rule stated in the reply: every seeded class fully run AND the last surname run yielded zero new register entries (new entries' own names seeded back).
+- Gaps: robots.txt interstitial (12-06, plain route, logged, never retried); one plain robots request during gate-wiring verification 12-09 (logged in gaps/lawyers.jsonl for nothing-fetched-twice transparency, cache now seeded so never repeated). No challenge/CAPTCHA ever met on the browser leg.
+- Nightly runner posts the completion report (measured total vs 17,504, per-phase counts, gaps, stopping rule, dates) to the channel when the stopping rule closes the pass; a challenge-stop or gate hold ends the loop for person review.
