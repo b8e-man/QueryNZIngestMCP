@@ -255,7 +255,8 @@ CREATE TABLE IF NOT EXISTS courts.own_files (
     listing     text CHECK (listing IS NULL OR listing ~ '^[0-9a-f]{64}$'),   -- the listing page that named it, by hash
     sha256      text CHECK (sha256 IS NULL OR sha256 ~ '^[0-9a-f]{64}$'),     -- the file, by hash; NULL when not landed
     bytes       bigint,
-    status      text NOT NULL CHECK (status IN ('landed', 'absent')),         -- absent: the host answered 404
+    status      text NOT NULL CHECK (status IN ('landed', 'absent', 'not_pdf')),  -- absent: the host answered 404;
+                  -- not_pdf: the address answered something that is not a PDF (a failed read, ledgered and moved past)
     fetched_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS own_files_sha256 ON courts.own_files (sha256);
