@@ -57,7 +57,10 @@ AREAS = {
     "Veneer": "Bricklaying and Blocklaying", "Structural Masonry": "Bricklaying and Blocklaying",
 }
 QUERIES = tuple([("lclass", c) for c in CLASSES] + [("aop", a) for a in AREAS])
-LIST_EVERY_DAYS = 7
+# estate-building-practitioners-now@2026-12-09 (consumer ask): the 26 licence-
+# class / area searches run DAILY so new practitioners land the same night;
+# details already run nightly.
+LIST_EVERY_DAYS = 1
 REFRESH_DAYS = 90
 LIST_TIMEOUT_S = 300
 DETAIL_TIMEOUT_S = 60

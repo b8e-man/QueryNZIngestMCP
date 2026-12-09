@@ -70,6 +70,7 @@ WANTED = [
     "qv4-council-procurement-watch",
     "qv4-councillor-interests-capture",
     "qv4-iwi-directory-capture",
+    "qv4-gazette-wave",   # the issue-PDF backfill wave (estate-gazette-gaps-chase@2026-12-09)
 ]
 
 

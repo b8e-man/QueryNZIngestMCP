@@ -20,6 +20,19 @@ measure:
   low_n_docs: 5          # cells under this doc count are flagged, never hidden
   rate_per: 10000        # rate = occurrences per N corpus words
 
+# expected_every / stale_after (added 2026-12-09, estate-stale-corpora@2026-12-07):
+#   expected_every  ISO 8601 duration — the corpus's TRUE arrival cadence
+#                   (source publication or collector pass, whichever gates
+#                   arrivals; measured 2026-12-07/09, per-corpus comment where
+#                   non-obvious).
+#   stale_after     hours without a new arrival before the staleness watch
+#                   flags the corpus (roughly 2-3x expected_every; longer where
+#                   the source is known irregular). 0 = COMPLETE corpus, exempt
+#                   from staleness — it will never receive new arrivals by
+#                   design. A corpus CAN be legitimately stale beyond this
+#                   (recess, a held host) — the watch then reports the known
+#                   reason instead of treating it as a fault.
+#
 corpora:
   beehive:
     label: "Beehive releases, speeches, features"
@@ -32,6 +45,8 @@ corpora:
     captures_file: /opt/data/beehive-scraper/done.jsonl
     pages_dir: /opt/data/beehive-scraper/data/pages
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 72
 
   parliament-wayback:
     label: "Parliament.nz pages via Wayback (historical)"
@@ -44,6 +59,9 @@ corpora:
     captures_file: /opt/data/parliament-scraper/data/wayback_docs/manifest.jsonl
     pages_dir: /opt/data/parliament-scraper/data/wayback_docs/pages
     freshness_sla_hours: 168
+    # cadence: archive publication lag — days not hours (measured 2026-12-07)
+    expected_every: P3D
+    stale_after: 336
 
   parliament-written-questions:
     label: "Parliament written questions (API queue)"
@@ -54,6 +72,9 @@ corpora:
     title_field: ministerialDisplayName
     record_file: /opt/data/parliament-scraper/data/api_queue/questions.jsonl
     freshness_sla_hours: 24
+    # cadence: enumerated daily; published on sitting days — House in recess since 2026-09-23, staleness during recess is source silence, not a lane fault
+    expected_every: P1D
+    stale_after: 720
 
   parliament-bills:
     label: "Parliament bills (API queue)"
@@ -62,8 +83,11 @@ corpora:
     id_field: billNumber
     date_field: lastStageDate
     title_field: billTitle
-    record_file: /opt/data/parliament-scraper/data/bills_records.jsonl
+    record_file: /opt/data/parliament-scraper/data/api_queue/bills.jsonl
     freshness_sla_hours: 24
+    # cadence: daily enumeration; lastStageDate moves in sitting weeks
+    expected_every: P1D
+    stale_after: 336
 
   parliament-diaries:
     label: "Ministers' diaries (meetings)"
@@ -75,9 +99,12 @@ corpora:
     record_file: /opt/data/parliament-scraper/data/diaries_records.jsonl
     path_root: /opt/data/parliament-scraper/data   # row `path` -> retained diary PDF
     freshness_sla_hours: 72
+    # cadence: release-list drain finished (target 2,560); new releases irregular
+    expected_every: P7D
+    stale_after: 720
 
-  parliament-hansard-index:
-    label: "Parliament.nz pb sitemap pages (order papers, committees, info — NOT transcripts)"
+  parliament-pb-sitemap:
+    label: "Parliament.nz pb sitemap pages — order papers, committee pages, business info. NOT Hansard transcripts and NOT sittings data (the corpus id was 'parliament-hansard-index' until 2026-12-09; consumers mistook it for Hansard)"
     source_category: parliamentary-record
     kind: records
     id_field: url
@@ -85,6 +112,9 @@ corpora:
     title_field: url
     record_file: /opt/data/parliament-scraper/data/pb_index.jsonl
     freshness_sla_hours: 24
+    # cadence: daily sitemap crawl; lastmod moves when pages change
+    expected_every: P1D
+    stale_after: 168
 
   parliament-hansard-debates:
     label: "Hansard debates — daily PDFs, pdftotext -layout"
@@ -96,9 +126,13 @@ corpora:
     record_file: /opt/data/parliament-scraper/data/hansard_debates.jsonl
     path_root: /opt/data/parliament-scraper   # raw_file: raw/hansard_*.pdf
     freshness_sla_hours: 168
+    # cadence: daily PDFs on sitting days — House in recess since 2026-09-23
+    expected_every: P1D
+    stale_after: 720
 
   parliament-bills-historical:
     label: "Parliament bills (historical)"
+    complete: true                  # drain finished (2026-12-07): 3,542 of 3,543; the one absent record is not published. Exempt from staleness (stale_after: 0).
     source_category: parliamentary-record
     kind: records
     id_field: id
@@ -106,6 +140,9 @@ corpora:
     title_field: title
     record_file: /opt/data/parliament-scraper/data/api_queue/bills-historical.jsonl
     freshness_sla_hours: 24
+    # cadence: COMPLETE / exempt: drain finished (3,542 of 3,543 held; the one absent record is not published) — stale_after 0 = never flags
+    expected_every: P7D
+    stale_after: 0
 
   parliament-sops:
     label: "Supplementary order papers (amendments to bills)"
@@ -116,6 +153,8 @@ corpora:
     title_field: title
     record_file: /opt/data/parliament-scraper/data/api_queue/SOPs.jsonl
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 336
 
   parliament-sc-reports:
     label: "Select committee reports"
@@ -127,6 +166,8 @@ corpora:
     record_file: /opt/data/parliament-scraper/data/api_queue/sc-reports.jsonl
     path_root: /opt/data/parliament-scraper
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 336
 
   parliament-papers:
     label: "Tabled government papers (AJHR-style: annual reports, government responses, secondary legislation)"
@@ -138,6 +179,8 @@ corpora:
     record_file: /opt/data/parliament-scraper/data/api_queue/papers.jsonl
     path_root: /opt/data/parliament-scraper
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 336
 
   parliament-sc-evidence:
     label: "Select committee evidence and advice (submissions, advice papers)"
@@ -148,6 +191,8 @@ corpora:
     title_field: title
     record_file: /opt/data/parliament-scraper/data/api_queue/sc-evidence.jsonl
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 336
 
   parliament-sc-submissions:
     label: "Select committee calls for submissions"
@@ -158,6 +203,8 @@ corpora:
     title_field: title
     record_file: /opt/data/parliament-scraper/data/api_queue/sc-submissions.jsonl
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 336
 
   courts:
     label: "NZ courts — judgments + media releases (JDO upstream, courtsofnz, tribunals)"
@@ -171,6 +218,9 @@ corpora:
     record_file: /opt/data/court-scraper/records.jsonl
     path_root: /opt/data/court-scraper/data   # resolves relative `path` -> absolute `file`
     freshness_sla_hours: 24
+    # cadence: judgments land on court days; weekend pause is normal (measured 2026-12-07)
+    expected_every: P1D
+    stale_after: 72
 
   court-mlc-data:
     label: "Māori Land Court bulk datasets (national block lists, incorporation registers, land updates)"
@@ -182,6 +232,8 @@ corpora:
     record_file: /opt/data/court-scraper/data/mlc_data_records.jsonl
     path_root: /opt/data/court-scraper
     freshness_sla_hours: 720
+    expected_every: P30D
+    stale_after: 2160
 
   gets:
     label: "NZ govt tenders — GETS notices + awards (MBIE procurement)"
@@ -195,6 +247,8 @@ corpora:
     record_file: /opt/data/gets-scraper/records.jsonl
     path_root: /opt/data/gets-scraper/data   # resolves relative `path` -> absolute `file`
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 72
     aliases: {tender_name: case_name, tender_id: case_slug}
 
 
@@ -213,6 +267,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/building_practitioners/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/building_practitioners
     freshness_sla_hours: 720
+    # cadence: weekly full pass by design (measured 2026-12-07); daily listing re-walk added 2026-12-12
+    expected_every: P7D
+    stale_after: 336
   estate-candidate_returns:
     label: "Electoral Commission candidate returns (general elections) (estate capture, handed over 2026-11-05)"
     source_category: election-finance
@@ -228,6 +285,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/candidate_returns/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/candidate_returns
     freshness_sla_hours: 720
+    # cadence: event-driven (election returns)
+    expected_every: P7D
+    stale_after: 720
   estate-charities:
     label: "Charities Register (entities, officers, returns) (estate capture, handed over 2026-11-05)"
     source_category: charity-register
@@ -243,6 +303,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/charities/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/charities
     freshness_sla_hours: 720
+    expected_every: P1D
+    stale_after: 72
   estate-commerce_commission:
     label: "Commerce Commission case register (estate capture, handed over 2026-11-05)"
     source_category: regulator-enforcement
@@ -258,6 +320,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/commerce_commission/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/commerce_commission
     freshness_sla_hours: 720
+    expected_every: P1D
+    stale_after: 72
   estate-council_minutes:
     label: "Council meeting minutes (InfoCouncil) (estate capture, handed over 2026-11-05)"
     source_category: council-governance
@@ -273,6 +337,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/council_minutes/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/council_minutes
     freshness_sla_hours: 720
+    expected_every: P1D
+    stale_after: 72
   estate-council_procurement:
     label: "Council procurement terms pages (estate capture, handed over 2026-11-05)"
     source_category: procurement-notice
@@ -288,6 +354,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/council_procurement/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/council_procurement
     freshness_sla_hours: 720
+    # cadence: watched terms pages, slow-changing
+    expected_every: P7D
+    stale_after: 720
   estate-councillor_interests:
     label: "Councillors' registers of interests (estate capture, handed over 2026-11-05)"
     source_category: council-governance
@@ -303,6 +372,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/councillor_interests/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/councillor_interests
     freshness_sla_hours: 720
+    # cadence: annual register cycle
+    expected_every: P30D
+    stale_after: 2160
   estate-courts:
     label: "courtsofnz.govt.nz case pages + judgment PDFs (estate copy) (estate capture, handed over 2026-11-05)"
     source_category: judicial-decision
@@ -318,6 +390,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/courts/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/courts
     freshness_sla_hours: 720
+    expected_every: P1D
+    stale_after: 72
   estate-courts-era:
     label: "Employment Relations Authority determinations (estate copy) (estate capture, handed over 2026-11-05)"
     source_category: judicial-decision
@@ -333,6 +407,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/courts-era/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/courts-era
     freshness_sla_hours: 720
+    expected_every: P1D
+    stale_after: 72
   estate-courts-finder:
     label: "Ministry decisions finder decisions (estate copy) (estate capture, handed over 2026-11-05)"
     source_category: judicial-decision
@@ -348,6 +424,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/courts-finder/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/courts-finder
     freshness_sla_hours: 720
+    expected_every: P1D
+    stale_after: 72
   estate-courts-jdo:
     label: "Judicial Decisions Online decision PDFs (estate copy) (estate capture, handed over 2026-11-05)"
     source_category: judicial-decision
@@ -363,6 +441,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/courts-jdo/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/courts-jdo
     freshness_sla_hours: 720
+    # cadence: court-day publication; weekend pause is normal (measured 2026-12-07)
+    expected_every: P1D
+    stale_after: 72
   estate-courts-survey:
     label: "Court and tribunal site survey (reference pages) (estate capture, handed over 2026-11-05)"
     source_category: judicial-decision
@@ -378,6 +459,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/courts-survey/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/courts-survey
     freshness_sla_hours: 720
+    # cadence: one-off reference survey
+    expected_every: P30D
+    stale_after: 2160
   estate-disclosures:
     label: "Electoral Commission donation disclosures (estate capture, handed over 2026-11-05)"
     source_category: election-finance
@@ -393,6 +477,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/disclosures/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/disclosures
     freshness_sla_hours: 720
+    # cadence: EC publishes periodic disclosure returns
+    expected_every: P7D
+    stale_after: 720
   estate-elections:
     label: "Electoral Commission documents — results, registers, returns, OIA releases, reports, statistics and media (estate-collect@2026-11-13b; donation disclosures land in estate-disclosures and candidate returns in estate-candidate_returns)"
     source_category: election-documents
@@ -408,6 +495,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/estate-elections/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/estate-elections
     freshness_sla_hours: 168
+    expected_every: P7D
+    stale_after: 336
   estate-fma:
     label: "FMA warnings and enforcement actions (estate capture, handed over 2026-11-05)"
     source_category: regulator-enforcement
@@ -423,6 +512,25 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/fma/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/fma
     freshness_sla_hours: 720
+    # cadence: enforcement actions irregular
+    expected_every: P7D
+    stale_after: 720
+  estate-financial_service_providers:
+    label: "Financial Service Providers Register (estate capture): provider entries with their detail and financial-services views, as the register serves them"
+    source_category: professional-register
+    kind: records
+    id_field: id
+    date_field: [collected]
+    title_field: [name]
+    text_fields: [name, address, trading_as, previously_known_as, registration_status]
+    file_fields: [file]
+    doc_type_field: kind
+    record_file: /opt/data/querynz-estate/sources/fspr/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/fspr
+    freshness_sla_hours: 168
+    # cadence: register updates continuously
+    expected_every: P1D
+    stale_after: 168
   estate-grants:
     label: "Class 4 gaming and Lottery grants (estate capture, handed over 2026-11-05)"
     source_category: funding-grant
@@ -438,6 +546,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/grants/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/grants
     freshness_sla_hours: 720
+    # cadence: grant rounds monthly-ish
+    expected_every: P7D
+    stale_after: 720
   estate-iwi_directory:
     label: "Te Kahui Mangai (iwi and hapu directory) (estate capture, handed over 2026-11-05)"
     source_category: indigenous-directory
@@ -453,6 +564,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/iwi_directory/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/iwi_directory
     freshness_sla_hours: 720
+    # cadence: static directory
+    expected_every: P30D
+    stale_after: 2160
   estate-local_elections:
     label: "Local election candidate returns (council sites) (estate capture, handed over 2026-11-05)"
     source_category: election-finance
@@ -468,6 +582,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/local_elections/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/local_elections
     freshness_sla_hours: 720
+    # cadence: triennial event; listings watch only
+    expected_every: P30D
+    stale_after: 2160
   estate-real_estate_authority:
     label: "Real Estate Authority decisions (estate capture, handed over 2026-11-05)"
     source_category: professional-disciplinary
@@ -483,6 +600,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/real_estate_authority/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/real_estate_authority
     freshness_sla_hours: 720
+    expected_every: P7D
+    stale_after: 720
   estate-settlement_commitments:
     label: "Te Haeata settlement commitments (watched pages) (estate capture, handed over 2026-11-05)"
     source_category: treaty-settlement
@@ -498,6 +617,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/settlement_commitments/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/settlement_commitments
     freshness_sla_hours: 720
+    # cadence: watched pages, slow-changing
+    expected_every: P7D
+    stale_after: 720
   estate-tenancy_tribunal:
     label: "Tenancy Tribunal orders (estate capture, handed over 2026-11-05)"
     source_category: judicial-decision
@@ -513,6 +635,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/tenancy_tribunal/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/tenancy_tribunal
     freshness_sla_hours: 720
+    # cadence: orders land on business days; document reads held since 2026-11-24 — flags by design until the route decision
+    expected_every: P1D
+    stale_after: 168
 
   estate-news:
     label: "NZ news outlets, raw page captures (news-scrapers, 67 outlets; NZME from 2026-10-17/18 collected + raw-served like every outlet (ruling 169, collect decision confirmed 2026-11-12); only extraction/embedding withheld (terms, ruling 115)). From 2026-11-20 also author/profile pages: kind=author_page | author_index rows carrying reached_from (ask estate-news-authors-2026-11-15)"
@@ -532,6 +657,8 @@ corpora:
     record_file: /opt/data/news-scrapers/data/*/manifest.jsonl
     path_root: /opt/data/news-scrapers/data
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 48
 
   estate-comments:
     label: "Reader comments on estate-news articles — one record per thread capture (raw response whole + deterministic per-comment parse, comment_system wordpress|coral|openweb|disqus|other); forward only from 2026-11-18, falling re-captures d1/3/7/30 (ask estate-news-comments@2026-11-18)"
@@ -547,6 +674,8 @@ corpora:
     record_file: /opt/data/news-scrapers/data-comments/*/manifest.jsonl
     path_root: /opt/data/news-scrapers/data-comments
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 48
 
   estate-substack:
     label: "13 NZ Substack newsletters — free post JSON whole + comments whole (fields as Substack serves them) + archive listings listing paid posts not held; forward only from 2026-11-18, falling comment re-captures d1/3/7/30 (ask estate-substack@2026-11-18)"
@@ -563,6 +692,9 @@ corpora:
     record_file: /opt/data/news-scrapers/data-substack/*/manifest.jsonl
     path_root: /opt/data/news-scrapers/data-substack
     freshness_sla_hours: 24
+    # cadence: walk daily; posts are author-driven
+    expected_every: P1D
+    stale_after: 72
 
   estate-tenders:
     label: "MBIE GETS open data — award-notice CSVs and dictionary, verbatim by hash (estate ask 2026-11-11)"
@@ -578,6 +710,9 @@ corpora:
     record_file: /opt/data/gets-scraper/data/external_manifest.jsonl
     path_root: /opt/data/gets-scraper/data
     freshness_sla_hours: 2160
+    # cadence: weekly source cadence (measured 2026-12-07); host refusing reads since 2026-11-11 — flags by design until the access route is in service
+    expected_every: P7D
+    stale_after: 336
   estate-worksafe:
     label: "WorkSafe prosecutions and undertakings (estate capture, handed over 2026-11-05)"
     source_category: regulator-enforcement
@@ -593,6 +728,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/worksafe/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/worksafe
     freshness_sla_hours: 720
+    expected_every: P7D
+    stale_after: 720
 
   estate-public_sector_organisations:
     label: "Public sector organisation lists — PSC central government organisations + Crown entities, Treasury commercial portfolio, MoJ courts and tribunals (one record per organisation per list version, fields as published; ask estate-public-sector-organisations@2026-11-27)"
@@ -610,6 +747,8 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/public_sector_organisations/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/public_sector_organisations
     freshness_sla_hours: 720
+    expected_every: P30D
+    stale_after: 720
 
   estate-companies_office_statistics:
     label: "Companies Office monthly + yearly company statistics CSVs and their linking page, whole as fetched; each new version when bytes change"
@@ -630,6 +769,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/companies_office_statistics/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/companies_office_statistics
     freshness_sla_hours: 720
+    # cadence: monthly + yearly CSV versions
+    expected_every: P30D
+    stale_after: 720
 
   parliament-hansard-transcripts:
     label: "Hansard transcript pages — one per sitting day"
@@ -640,6 +782,9 @@ corpora:
     title_field: url
     record_file: /opt/data/parliament-scraper/data/hansard_transcripts.jsonl
     freshness_sla_hours: 168
+    # cadence: one per sitting day — House in recess since 2026-09-23
+    expected_every: P1D
+    stale_after: 720
 
   estate-whitepages:
     label: "White Pages (whitepages.co.nz) — sitemaps, listing pages, Wayback CDX row sets and archived captures, whole as fetched"
@@ -653,6 +798,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/whitepages/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/whitepages
     freshness_sla_hours: 24
+    # cadence: nightly archive-capture ceilings; long-running project
+    expected_every: P1D
+    stale_after: 168
   estate-yellow:
     label: "Yellow (yellow.co.nz + yellowpages.co.nz) — live probe lines, Wayback CDX row sets and archived captures, whole as fetched"
     source_category: directories
@@ -665,6 +813,9 @@ corpora:
     record_file: /opt/data/querynz-estate/sources/yellow/manifest.jsonl
     path_root: /opt/data/querynz-estate/sources/yellow
     freshness_sla_hours: 24
+    # cadence: nightly archive-capture ceilings; long-running project
+    expected_every: P1D
+    stale_after: 168
   council-meetings:
     label: "NZ council meeting documents — agendas + minutes whole as fetched (attachments land as the collection waves run; all 78 councils)"
     source_category: council-governance
@@ -677,6 +828,8 @@ corpora:
     record_file: /opt/data/nz-councils/data/*/manifest.jsonl
     path_root: /opt/data/nz-councils
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 72
 # The `gaps` tool: completeness measurement against the NZLII comparison
 # index. NZLII is a COMPARISON source only (metadata IDs, never content):
 # the Wayback CDX index of nzlii.org case URLs, where the URL number IS the

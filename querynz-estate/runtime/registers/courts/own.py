@@ -53,7 +53,9 @@ CAP = 10_000
 FLOOR_S = 5.0
 EARLIEST_YEAR = 1990
 #: the walk's order: the courts the MCP lacks most first (the survey's counts); the Supreme Court last (the MCP holds more)
-ORDER = ("HIGH COURT", "COURT OF APPEAL", "DISTRICT COURT", "FAMILY COURT", "YOUTH COURT", "EMPLOYMENT COURT",
+# estate-district-court-now@2026-12-09 (consumer ask): the District Court walks
+# FIRST each night, ahead of the High Court years we already hold deep.
+ORDER = ("DISTRICT COURT", "HIGH COURT", "COURT OF APPEAL", "FAMILY COURT", "YOUTH COURT", "EMPLOYMENT COURT",
          "ENVIRONMENT COURT", "MAORI LAND COURT", "MĀORI LAND COURT", "MAORI APPELLATE COURT", "MĀORI APPELLATE COURT",
          "SUPREME COURT")
 

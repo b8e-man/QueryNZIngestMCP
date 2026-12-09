@@ -41,6 +41,7 @@ COLLECT_INFO = os.path.join(ROOT, "collect", "collect_infocouncil.py")
 COLLECT_BESPOKE = os.path.join(ROOT, "collect", "collect_bespoke.py")
 YEAR_STATE = os.path.join(ROOT, "state", "years")
 WINDOW_DAYS = 365
+MIN_WINDOW_DAYS = 7  # timeout-halving floor: below this, gap-row and move past
 START = "2010-01-01"
 RESERVE_BYTES = 15 * 1024 ** 3
 WINDOW_DIVISOR = 15  # receipt lag (~1d) + 14-day window
@@ -270,7 +271,11 @@ def main():
         tenant = dict(tenants)[cid]
         idx += 1
         since = cursors.get(cid, START)
-        until = str(min(today, dt.date.fromisoformat(since) + dt.timedelta(days=WINDOW_DAYS)))
+        shrink = state.get("shrink", {}).get(cid)
+        if shrink:
+            until = shrink  # a timed-out window halved to its first half
+        else:
+            until = str(min(today, dt.date.fromisoformat(since) + dt.timedelta(days=WINDOW_DAYS)))
         before = manifest_bytes(cid)
         # bound the window: per-window doc cap from the REMAINING byte
         # budget (~3 MB/doc estimate) so one fat window cannot overshoot the
@@ -284,10 +289,37 @@ def main():
                  "--since", since, "--until", until, "--kinds", "agenda,minutes,packet",
                  "--max-docs", str(max_docs)],
                 capture_output=True, text=True, timeout=cap(t0, max_minutes))
+        except subprocess.TimeoutExpired:
+            # A window that cannot finish in the per-run time budget is
+            # HALVED and its first half retried next rotation (the tail is
+            # covered by later cursor windows; held rows are skipped by the
+            # collector's seen-set, so nothing is re-fetched). At the floor,
+            # gap-row the window and move past. Never retry it unchanged.
+            span = (dt.date.fromisoformat(until) - dt.date.fromisoformat(since)).days
+            if span > MIN_WINDOW_DAYS:
+                mid = str(dt.date.fromisoformat(since) + dt.timedelta(days=span // 2))
+                state.setdefault("shrink", {})[cid] = mid
+                failures.append("%s: window %s..%s timed out, halved to %s..%s"
+                                % (cid, since, until, since, mid))
+            else:
+                state.setdefault("shrink", {}).pop(cid, None)
+                gap = os.path.join(ROOT, "gaps", cid + ".jsonl")
+                with open(gap, "a") as g:
+                    g.write(json.dumps({
+                        "source": tenant, "url": "%s..%s" % (since, until),
+                        "reason": "wave window timed out at %d-day floor" % MIN_WINDOW_DAYS,
+                        "status": "failed",
+                        "at": dt.datetime.now(dt.timezone.utc)
+                        .replace(microsecond=0).isoformat(),
+                        "listing": "council-wave window", "kind": "window"}) + "\n")
+                cursors[cid] = str(dt.date.fromisoformat(until) + dt.timedelta(days=1))
+                failures.append("%s: window %s..%s timed out at floor, gap-rowed and moved past"
+                                % (cid, since, until))
+            continue
         except Exception as e:  # noqa: BLE001
             failures.append("%s: %r" % (cid, e))
             continue
-        if p.returncode != 0:
+        if p.returncode not in (0, 3):
             failures.append("%s exit %d: %s" % (cid, p.returncode, (p.stderr or p.stdout)[-200:]))
             continue
         after = manifest_bytes(cid)
@@ -295,7 +327,14 @@ def main():
         spent[0] += max(0, gained)
         record_spend(today, gained)
         landed_nights += 1 if gained else 0
-        # advance the cursor only when the window was fully walked
+        if p.returncode == 3:
+            # walk truncated at --max-docs: the cursor does NOT advance — the
+            # window re-walks next rotation and the seen-set skips held rows,
+            # so the tail lands across nights without ever re-fetching
+            state["capped_windows"] = state.get("capped_windows", 0) + 1
+            continue
+        state.setdefault("shrink", {}).pop(cid, None)
+        # advance the cursor only when the window was fully walked (rc 0)
         if until >= str(today):
             cursors[cid] = str(today)
         else:

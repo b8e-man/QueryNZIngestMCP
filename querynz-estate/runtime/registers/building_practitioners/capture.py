@@ -49,7 +49,10 @@ REGISTER_URL = "https://kete-lbp.mbie.govt.nz/advanced-building-practitioner-sea
 PER_PAGE = 20
 FLOOR_S = 5.0
 OFF_PEAK = (22, 6)
-FULL_EVERY_DAYS = 7
+# estate-building-practitioners-now@2026-12-09 (consumer ask): the listing is
+# re-walked DAILY, not weekly — the 12-01 pass left the corpus eight days
+# behind and the deep search flags that nightly.
+FULL_EVERY_DAYS = 1
 DEFAULT_BUDGET_S = 3600
 STOP_AFTER_FAILURES = 3
 NZ = ZoneInfo("Pacific/Auckland")

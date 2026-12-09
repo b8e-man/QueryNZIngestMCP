@@ -70,7 +70,7 @@ def main():
     print("existing manifest rows:", len(existing), "unique urls:", len(seen_urls))
 
     t0 = time.time()
-    stats = {"meetings": 0, "docs_seen": 0, "docs_fetched": 0, "docs_skipped": 0,
+    stats = {"meetings": 0, "docs_seen": 0, "docs_fetched": 0, "docs_skipped": 0, "capped": False,
              "bytes": 0, "gaps": 0, "errors": 0}
 
     meetings = api.list_events(args.tenant, args.since, args.until, kind="past")
@@ -99,6 +99,7 @@ def main():
                 continue
             stats["docs_seen"] += 1
             if args.max_docs and stats["docs_fetched"] >= args.max_docs:
+                stats["capped"] = True
                 break
 
             label = "%s#%s/%s" % (args.council, detail.get("id"), kind)
@@ -172,6 +173,10 @@ def main():
     with open(os.path.join(cdir, "last_run.json"), "w") as f:
         json.dump({"at": now_iso(), "window": [args.since, args.until],
                    "kinds": kinds, "stats": stats}, f, indent=2)
+    if stats["capped"]:
+        # walk truncated at --max-docs: exit 3 so the driver knows NOT to
+        # advance its cursor (the window re-walks; seen-set skips held rows)
+        sys.exit(3)
 
 
 if __name__ == "__main__":

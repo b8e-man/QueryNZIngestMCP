@@ -283,6 +283,19 @@ command = ["python", "-m", "registers.gazette.load", "--job"]
 nice = 10
 then = ["qv4-scan-rerun"]   # society-officers-liquidations reads pub.gazette_liquidations (2 November 2026)
 
+# ── the Gazette's issue-PDF backfill wave (estate-gazette-gaps@2026-12-03, chased 2026-12-09) ──
+[jobs.qv4-gazette-wave]
+description = "The Gazette's missing issue PDFs (2,996 queued after the 12-09 proof): one whole PDF per queued issue URL from gazette.govt.nz (the source of record; browser UA — the host 403s the aggregator UA, ruled fetch-layer 12-08), through the fetch gate, once by sha256, one request at a time, 5 s apart, off-peak 22:00-07:00 NZDT, at most 300 requests a night. A 404/410 marks the issue never published; any challenge or refusal gap-rows and stops the night. Nightly at 22:20 NZDT."
+needs = "processor"
+memory_gb = 0.3
+deadline_s = 3600
+query_timeout_s = 60
+class = "due"
+priority = 126
+command = ["python", "gazette_wave.py", "--requests", "300", "--budget-s", "3000"]
+at_utc = "09:20"
+nice = 10
+
 # ── step 4.1, incorporated-society officers (the NZBN register's entity detail) ──
 # One ask per society, 5 s apart, party societies first, then the stalest
 # seventh (about 3,300 a night, about 4.6 hours). The lane checks off-peak
