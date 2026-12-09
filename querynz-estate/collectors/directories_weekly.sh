@@ -5,6 +5,9 @@
 # Usage: directories_weekly.sh [mode] [budget]
 #   mode a    (23:00 NZ tick) weekly block + listing probes + captures
 #   mode b    (01:00 NZ tick) CDX walk + CC walk (archive-paced)
+#   mode c    (02:00 NZ tick) CC WARC captures (150) + wayback captures
+#   mode d    (04:00 NZ tick) ceilings top-up: CDX 50 + CC index 150 +
+#             CC WARC captures 150 + wayback captures
 #   mode all  (default) everything in one run (manual use; may exceed the
 #             scheduler's 4800s no_agent cap at archive latencies — the two
 #             night ticks exist because the full chain measured ~5.5 h)
@@ -12,9 +15,10 @@
 #
 # The split exists because web.archive.org measured ~21.6 s/request: the full
 # nightly budget cannot fit one scheduler run. Per-NIGHT ceilings (what we
-# committed to the consumer) are still the sum of both ticks: <=200 listing
+# committed to the consumer) are still the sum of the ticks: <=200 listing
 # probes + <=200 captures (self-capped per UTC day below), <=200 CDX pages
-# (night-b uses 150), <=100 CC queries (night-b uses 50).
+# (night-b uses 150), <=100 CC queries (night-b uses 50), data.commoncrawl.org
+# WARC record reads <=300/night (cc-captures 150 in tick C + 150 in tick D).
 #
 # Quiet-when-idle: stdout carries ONE summary line only when rows landed or
 # a stage failed. Challenges and other failed reads are gap-ledgered in
@@ -76,6 +80,15 @@ if [ "$MODE" = "a" ] || [ "$MODE" = "all" ]; then
 fi
 
 if [ "$MODE" = "c" ] || [ "$MODE" = "all" ]; then
+  # Common Crawl WARC record captures (the CC half of 'every archived copy',
+  # built 2026-12-09): 150 of the 300/night data.commoncrawl.org ceiling here,
+  # the rest in tick D. The stage self-caps per UTC day and resumes from its
+  # captured-pairs state; newest-first queue.
+  CC_USED=$(used_today cc-capture)
+  CC_BUDGET=$(( 150 > CC_USED ? 150 - CC_USED : 0 ))
+  if [ "$CC_BUDGET" -gt 0 ]; then
+    run directories_cc_captures.py "$CC_BUDGET"
+  fi
   # captures-only tick (moved out of mode a: probes+captures together
   # measured past the scheduler's 4800s no_agent cap). Newest-first queue;
   # the stage's own 3900s deadline stops it clean and it resumes next tick.
@@ -93,10 +106,19 @@ fi
 if [ "$MODE" = "d" ] || [ "$MODE" = "all" ]; then
   # tick D (04:00 NZ): ceilings top-up. Per-NIGHT ceilings are the SUM of
   # ticks B+C+D: web.archive.org 850 (CDX 200 + re-ask 50 + captures 600),
-  # index.commoncrawl.org 200, captures 600. One connection per host, 5 s
-  # floor throughout (their ~1 rps guidance honoured upward).
+  # index.commoncrawl.org 200, data.commoncrawl.org 300 (CC WARC records:
+  # 150 in tick C + 150 here). One connection per host, 5 s floor throughout.
   run directories_cdx_walk.py 50
   run directories_cc_walk.py 150
+  # CC WARC record captures: second 150-slice of the 300/night
+  # data.commoncrawl.org ceiling (tick C took the first). Capped at 150 so the
+  # whole tick D chain stays under the scheduler's 4800s no_agent cap; the
+  # stage resumes from its captured-pairs state next tick.
+  CC_USED=$(used_today cc-capture)
+  CC_BUDGET=$(( 150 > CC_USED ? 150 - CC_USED : 0 ))
+  if [ "$CC_BUDGET" -gt 0 ]; then
+    run directories_cc_captures.py "$CC_BUDGET"
+  fi
   CAP_USED=$(used_today capture)
   CAP_BUDGET=$(( BUDGET > CAP_USED ? BUDGET - CAP_USED : 0 ))
   run directories_captures.py "$CAP_BUDGET"
