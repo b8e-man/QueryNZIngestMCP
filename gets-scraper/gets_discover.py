@@ -33,10 +33,18 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 "
 SLEEP = 1.0  # politeness between requests
 
 LISTS = {
+    # The two own lists first: tiny (6 listing pages) and the committed
+    # keep-current obligation — they must always be reached inside the
+    # tick's time budget, ahead of the three long back lists.
+    "future-opportunities": "https://www.gets.govt.nz/FutureProcurementOpportunitiesIndex.htm?page={p}",
+    "late-notices": "https://www.gets.govt.nz/ExternalLateTenderList.htm?page={p}",
     "open": "https://www.gets.govt.nz/ExternalIndex.htm?page={p}&orderBy=date",
     "closed": "https://www.gets.govt.nz/ExternalClosedTenderList.htm?page={p}",
     "awarded": "https://www.gets.govt.nz/ExternalAwardedTenderList.htm?page={p}",
+    # estate-answer-tenders-lists@2026-12-09: found from the site's own header
+    # navigation. Their queue rows carry `list` naming the list that called them.
 }
+LIST_FIELD_FOR = {"future-opportunities", "late-notices"}
 
 ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
 ID_RE = re.compile(r"ExternalTenderDetails\.htm\?id=(\d+)")
@@ -137,7 +145,10 @@ def main():
             if time.time() > deadline:
                 break
             key = f"{name}:{p}"
-            if key in done_pages and name != "open":
+            # the open list re-walks every run (in-place changes); the two
+            # own lists do too — they are tiny and keep-current within 24h
+            # is committed (estate-answer-tenders-lists@2026-12-09)
+            if key in done_pages and name not in ("open",) and name not in LIST_FIELD_FOR:
                 # re-walk pages after 6 days so in-place list changes on
                 # already-walked pages are eventually seen
                 from datetime import datetime, timezone
@@ -175,6 +186,8 @@ def main():
                         "rfx_id": rfx,
                         "court": "gets",
                     }
+                    if name in LIST_FIELD_FOR:
+                        rec["list"] = name
                     rec.update({k: v for k, v in meta.items() if v})
                     with open(QUEUE_F, "a") as f:
                         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -183,7 +196,9 @@ def main():
                 walked += 1
                 from datetime import datetime, timezone
                 done_pages[key] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                time.sleep(SLEEP)
+                # standing pace for the new lists (2s or slower); the three
+                # original lists keep their established lane pacing
+                time.sleep(2.5 if name in LIST_FIELD_FOR else SLEEP)
 
             except Exception as e:
                 fails.append(f"{name} p{p}: {str(e)[:80]}")

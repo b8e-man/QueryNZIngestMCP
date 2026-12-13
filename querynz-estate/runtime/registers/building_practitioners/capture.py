@@ -115,9 +115,17 @@ def authorisation(what: str, positions_dir: str = None):
 def plan_pass(open_pass, last_full_done, now: dt.datetime) -> str:
     if open_pass is not None:
         return "resume"
-    if last_full_done is None or now - last_full_done >= dt.timedelta(days=FULL_EVERY_DAYS):
+    # FULL_EVERY_DAYS compares CALENDAR DAYS, not a 24h instant difference:
+    # the nightly tick (10:00:35 UTC) fires ~12 min BEFORE the previous
+    # day's pass finished (10:12 UTC 2026-12-10), so an instant difference
+    # stayed under one day and the daily re-walk (estate
+    # building-practitioners-now@2026-12-09) silently skipped its days —
+    # 0-request runs are exactly what the 12-07 staleness ask flagged.
+    if last_full_done is None:
         return "full"
-    return "skip"
+    age_days = (now.astimezone(NZ).date()
+                - last_full_done.astimezone(NZ).date()).days
+    return "full" if age_days >= FULL_EVERY_DAYS else "skip"
 
 
 # ── the lane's capture tables ─────────────────────────────────────────────────
@@ -319,6 +327,9 @@ def landing(conn):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="registers.building_practitioners.capture")
     ap.add_argument("--register", action="store_true", help="the practitioner register (register.py)")
+    ap.add_argument("--browser", action="store_true",
+                    help="fetch www.lbp.govt.nz through the headful browser transport "
+                         "(support.browserfetch): the Imperva interstitial lift, 2026-12-13")
     ap.add_argument("--anytime", action="store_true", help="outside off-peak (by hand: a proof or a first night)")
     ap.add_argument("--max-pages", type=int, default=1000)
     ap.add_argument("--budget-s", type=float, default=DEFAULT_BUDGET_S)
@@ -338,7 +349,22 @@ def main(argv=None) -> int:
         if not t.try_lock():
             print(f"{SOURCE}: another run holds the lane; this one asks for nothing")
             return 0
-        out = Run(t, land_fn=landing(conn), anytime=a.anytime, max_pages=a.max_pages, budget_s=a.budget_s).run()
+        opener, bf = None, None
+        if a.browser:
+            from support.browserfetch import BrowserFetch
+            bf = BrowserFetch()
+            # the gate keeps its contract (check/pace/hold); only the transport
+            # changes. ledger_dir is passed EXPLICITLY because a fetch-injected
+            # open_url does not persist holds without one (test-fetch guard).
+            opener = lambda url, timeout: fg.open_url(  # noqa: E731
+                url, timeout=timeout, positions_dir=POSITIONS,
+                ledger_dir=fg.LEDGER_DIR, fetch=bf)
+        try:
+            out = Run(t, land_fn=landing(conn), opener=opener, anytime=a.anytime,
+                      max_pages=a.max_pages, budget_s=a.budget_s).run()
+        finally:
+            if bf is not None:
+                bf.close()
     ok = not out["stopped"].startswith("stopped:")
     detail = (f"{out['requests']} requests, {out['pages']} list pages ({out['items']} decisions), {out['new']} new, "
               f"{out['already_held']} already held, {out['set_aside']} set aside, {out['passes_finished']} passes "

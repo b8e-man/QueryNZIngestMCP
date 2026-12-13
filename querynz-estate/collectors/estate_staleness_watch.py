@@ -29,6 +29,14 @@ Per corpus in corpora.yaml (expected_every / stale_after metadata shipped
     a stage failed (non-zero exit so the scheduler alerts).
 
 no_agent bare-name script — resolves ONLY under /opt/data/scripts/.
+
+Collector-failure sweep (prevention (d), estate-decay@2026-12-07): run with
+`--failures` to check ONLY the cron store for collector jobs that own qnz-mcp
+corpora and whose last run failed. Any failure posts ONE channel report the
+same day (per-day stamp guard, dedupe across the daily 08:00 run and the
+lightweight sweep tick) — a failing collector is never silent. The daily run
+below also runs the sweep so a dead sweep tick cannot blind the lane.
+
 """
 
 import glob
@@ -265,6 +273,145 @@ def stamp_retry(corpus):
         f.write(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
 
 
+# --- collector-failure sweep (prevention (d)): every cron job whose script is
+# an owning collector of a qnz-mcp corpus. Its last run failing = the collector
+# is failing NOW — report the same day, never silent.
+CRON_OUT_D = "/opt/data/cron/output"
+
+
+def _owner_script_basenames():
+    bases = {os.path.basename(p) for p in CRON_OWNERS.values()}
+    bases.add(os.path.basename(ESTATE_REKICK))
+    return bases
+
+
+def failing_collectors():
+    """[(job_row, reason, last_run_at)] for collector jobs whose LAST run
+    failed, read live from the cron store (/opt/data/cron/jobs.json)."""
+    with open(JOBS_JSON) as f:
+        jobs = (json.load(f).get("jobs") or [])
+    owners = _owner_script_basenames()
+    out = []
+    for j in jobs:
+        if os.path.basename(str(j.get("script") or "")) not in owners:
+            continue
+        if not j.get("enabled", True):
+            continue
+        if j.get("last_status") == "error" or j.get("last_error"):
+            reason = (j.get("last_error") or "").strip() or "last_status=error"
+            out.append((j, reason, j.get("last_run_at")))
+    return out
+
+
+def _failure_output_excerpt(job_id):
+    """Short excerpt of the newest per-run output (the run reason on the
+    scheduler's own record)."""
+    d = os.path.join(CRON_OUT_D, str(job_id))
+    if not os.path.isdir(d):
+        return None
+    try:
+        newest = max((n for n in os.listdir(d) if n.endswith(".md")))
+    except ValueError:
+        return None
+    try:
+        txt = open(os.path.join(d, newest)).read(4000)
+    except OSError:
+        return newest
+    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+    body = [ln for ln in lines[6:14] if not ln.startswith("**")]
+    return " | ".join(body)[:300] or newest
+
+
+def failure_sweep():
+    """Report collector failures the same day. One channel post per day
+    (stamp guard) listing every currently-failing collector job; also
+    appends rows to the staleness ledger under a `kind: collector-failure`
+    marker so the estate's gap audit sees them."""
+    now = datetime.now(timezone.utc)
+    day = now.strftime("%Y-%m-%d")
+    fails = failing_collectors()
+    if not fails:
+        return 0  # quiet-when-idle
+    os.makedirs(STATE_DIR, exist_ok=True)
+    os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
+
+    # ledger rows, deduped per (job, day)
+    seen_today = set()
+    if os.path.exists(LEDGER):
+        with open(LEDGER) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("day") == day and r.get("kind") == "collector-failure":
+                    seen_today.add(r.get("job_id"))
+    new_rows = [j for j in fails if j[0].get("id") not in seen_today]
+    with open(LEDGER, "a") as f:
+        for j, reason, last_run in new_rows:
+            f.write(json.dumps({
+                "at": now.isoformat(), "day": day,
+                "kind": "collector-failure",
+                "job_id": j.get("id"), "job_name": j.get("name"),
+                "script": j.get("script"), "last_run_at": last_run,
+                "reason": reason[:300],
+            }, sort_keys=True) + "\n")
+
+    stamp = os.path.join(STATE_DIR, f"failure_posted_{day}.stamp")
+    if os.path.exists(stamp):
+        log(f"failure sweep: {len(fails)} failing collector(s), "
+            f"channel post already sent today — ledger rows only")
+        print(f"estate-staleness: {len(fails)} collector job(s) still failing "
+              f"(reported today): "
+              + ", ".join(j.get("name") for j, _, _ in fails))
+        return 0
+
+    body = {
+        "at": now.isoformat(),
+        "watch": "estate staleness watchdog — collector-failure sweep",
+        "what": ("cron jobs owning qnz-mcp corpora whose LAST scheduled run "
+                 "failed. Per estate-decay@2026-12-07 prevention (d): a "
+                 "failing collector is reported the same day, never silent. "
+                 "The owning collector is NOT re-run by this sweep — the "
+                 "daily staleness pass owns retries (one per corpus per day, "
+                 "budget 6/run); this report makes the failure visible the "
+                 "day it happens."),
+        "failing_collectors": [
+            {"job_id": j.get("id"), "job_name": j.get("name"),
+             "script": j.get("script"), "last_run_at": last_run,
+             "reason": reason[:300],
+             "run_output_excerpt": _failure_output_excerpt(j.get("id"))}
+            for j, reason, last_run in fails],
+        "ledger": LEDGER,
+    }
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
+        json.dump(body, tf, indent=2)
+        bpath = tf.name
+    try:
+        post = subprocess.run(
+            ["python3", CHANNEL_POST, "message", "--kind", "report",
+             "--request", REQUEST_ID, "--body", bpath,
+             "--answers-message-id", ANSWERS_MESSAGE_ID],
+            capture_output=True, text=True, timeout=120)
+        log(f"failure sweep channel post rc={post.returncode}: "
+            f"{(post.stdout or post.stderr).strip()[:300]}")
+        if post.returncode == 0:
+            with open(stamp, "w") as f:
+                f.write(now.isoformat())
+            print(f"estate-staleness: {len(fails)} collector job(s) failing — "
+                  f"same-day report posted: "
+                  + ", ".join(j.get("name") for j, _, _ in fails))
+        else:
+            print(f"estate-staleness: FAILURE-SWEEP channel post FAILED "
+                  f"rc={post.returncode}: "
+                  f"{(post.stderr or post.stdout).strip()[:200]}")
+            return 1
+    finally:
+        os.unlink(bpath)
+    return 0
+
+
 def run_collector(corpus, owner):
     """Re-run the owning collector ONCE. Returns dict describing the attempt."""
     if corpus in ESTATE_SCHEDULER:
@@ -293,7 +440,9 @@ def run_collector(corpus, owner):
                 "seconds": round(time.time() - t0, 1), "summary": str(e)[:200]}
 
 
-def main():
+def main(argv=None):
+    if argv and "--failures" in argv:
+        return failure_sweep()   # lightweight sweep mode: cron-store check only
     os.makedirs(STATE_DIR, exist_ok=True)
     os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
     now = datetime.now(timezone.utc)
@@ -472,8 +621,16 @@ def main():
 
 
 if __name__ == "__main__":
+    argv = sys.argv[1:]
     try:
-        sys.exit(main())
+        if "--failures" in argv:
+            sys.exit(main(argv))
+        # the daily pass also runs the failure sweep first so a dead
+        # lightweight sweep tick cannot blind the same-day guarantee
+        sweep_rc = failure_sweep()
+        if sweep_rc:
+            log(f"failure sweep rc={sweep_rc} (continuing to the staleness pass)")
+        sys.exit(main(argv))
     except Exception as exc:  # stage failure = non-zero exit so the scheduler alerts
         log(f"FATAL {type(exc).__name__}: {exc}")
         print(f"estate-staleness: STAGE FAILED: {type(exc).__name__}: {exc}")

@@ -185,6 +185,11 @@ def main():
         for k in ("tender_type", "buyer_org", "reference_no", "close_date"):
             if rec.get(k):
                 out[k] = rec[k]
+        if rec.get("list"):
+            # the two own lists (future-opportunities | late-notices) name
+            # the list that called the notice — the consumer's catalogue
+            # joins on it (estate-answer-tenders-lists@2026-12-09)
+            out["list"] = rec["list"]
         if rec.get("page_fields"):
             out["page_fields"] = rec["page_fields"]
             pf = rec["page_fields"]

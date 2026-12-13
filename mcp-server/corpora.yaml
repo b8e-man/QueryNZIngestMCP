@@ -531,6 +531,23 @@ corpora:
     # cadence: register updates continuously
     expected_every: P1D
     stale_after: 168
+  estate-gazette:
+    label: "New Zealand Gazette issue PDFs and notice numbers (estate capture): whole issues as published, with the notice-number ledger"
+    source_category: government-gazette
+    kind: records
+    id_field: sha256
+    date_field: [fetched_at, landed_at]
+    title_field:
+      - "names[0]"
+      - "urls[0].url"
+    text_fields: [names, urls]
+    file_fields: [file]
+    doc_type_field: kind
+    record_file: /opt/data/querynz-estate/sources/gazette/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/gazette
+    freshness_sla_hours: 168
+    expected_every: P1D
+    stale_after: 336
   estate-grants:
     label: "Class 4 gaming and Lottery grants (estate capture, handed over 2026-11-05)"
     source_category: funding-grant
@@ -828,6 +845,24 @@ corpora:
     record_file: /opt/data/nz-councils/data/*/manifest.jsonl
     path_root: /opt/data/nz-councils
     freshness_sla_hours: 24
+    expected_every: P1D
+    stale_after: 72
+  estate-mpi-media-releases:
+    label: "MPI media releases — listing + release pages whole as fetched (estate capture, ask estate-mpi-enforcement@2026-12-09; mounted 2026-12-12)"
+    source_category: government-communications
+    kind: records
+    id_field: sha256
+    date_field: [fetched_at]
+    title_field: url_final
+    doc_type_field: kind
+    file_fields: [file]
+    record_file: /opt/data/querynz-estate/sources/mpi-media-releases/manifest.jsonl
+    # `file` rows are relative (34/<sha>) under docs/ — download/get resolve
+    # against path_root (fixed 2026-12-12 after the first mount's download
+    # round-trip 404'd on <root>/34/<sha>).
+    path_root: /opt/data/querynz-estate/sources/mpi-media-releases/docs
+    freshness_sla_hours: 24
+    # cadence: daily listing walk (lane began landing 2026-12-10)
     expected_every: P1D
     stale_after: 72
 # The `gaps` tool: completeness measurement against the NZLII comparison

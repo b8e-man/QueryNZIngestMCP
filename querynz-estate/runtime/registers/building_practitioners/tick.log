@@ -1,0 +1,31 @@
+building_practitioners: pass 6 finished: 81 pages, stated 1608
+building_practitioners: 81 requests, 81 list pages (1608 decisions), 81 new, 0 already held, 0 set aside, 1 passes finished; done
+building_practitioners: register pass 6 listed: 26 searches
+building_practitioners: register: 29 requests, 26 searches (41790 rows), 3 pages due, 3 fetched, 0 already held, 29 new, 0 set aside; done
+building_practitioners: pass 7 finished: 81 pages, stated 1608
+building_practitioners: 78 requests, 78 list pages (1548 decisions), 78 new, 0 already held, 0 set aside, 1 passes finished; done
+building_practitioners: register: 0 requests, 0 searches (0 rows), 0 pages due, 0 fetched, 0 already held, 0 new, 0 set aside; done
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/opt/data/querynz-estate/runtime/registers/building_practitioners/capture.py", line 361, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/opt/data/querynz-estate/runtime/registers/building_practitioners/capture.py", line 349, in main
+    out = Run(t, land_fn=landing(conn), anytime=a.anytime, max_pages=a.max_pages, budget_s=a.budget_s).run()
+  File "/opt/data/querynz-estate/runtime/registers/building_practitioners/capture.py", line 303, in run
+    self.walk(p)
+    ~~~~~~~~~^^^
+  File "/opt/data/querynz-estate/runtime/registers/building_practitioners/capture.py", line 277, in walk
+    f = self.get(url, p["pass_id"])
+  File "/opt/data/querynz-estate/runtime/registers/building_practitioners/capture.py", line 223, in get
+    f = self.opener(url, timeout)
+  File "/opt/data/querynz-estate/runtime/registers/building_practitioners/capture.py", line 193, in <lambda>
+    self.opener = opener or (lambda url, timeout: fg.open_url(url, timeout=timeout, positions_dir=POSITIONS))
+                                                  ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/data/querynz-estate/runtime/support/fetchgate/__init__.py", line 596, in open_url
+    dec = check(url, positions_dir=positions_dir, ledger_dir=ledger_dir)
+  File "/opt/data/querynz-estate/runtime/support/fetchgate/__init__.py", line 494, in check
+    raise Refused(f"{url}: {dec.reason}")
+support.fetchgate.Refused: https://www.lbp.govt.nz/complaints-and-past-decisions/past-complaint-decisions/?start=40: the host refused or throttled us and is held (held since 2026-12-12T10:00:57+00:00: a challenge page ('incapsula'); a challenged read is a failed read (hard limit 6) on https://www.lbp.govt.nz/complaints-and-past-decisions/past-complaint-decisions/?start=40); nothing more is asked of it until a person clears it: consider a new way forward (Arthur, 3 November 2026)
+building_practitioners: register: 0 requests, 0 searches (0 rows), 0 pages due, 0 fetched, 0 already held, 0 new, 0 set aside; done

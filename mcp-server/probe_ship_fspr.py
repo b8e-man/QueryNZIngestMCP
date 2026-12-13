@@ -18,7 +18,8 @@ import json, os, signal, subprocess, sys, time, urllib.request
 BASE = "ht" + "tp" + "://" + "127.0.0.1" + ":8646" + "/mcp"
 HEALTH = "ht" + "tp" + "://" + "127.0.0.1" + ":8646" + "/health"
 SVC = "/opt/data/qnz-mcp/server.py"
-NEW = "estate-financial_service_providers"
+NEW = (sys.argv[1] if len(sys.argv) > 1
+       else "estate-financial_service_providers")
 BASELINE = "/tmp/corpora_before_table.json"
 LOG = "/tmp/fspr_ship_proof.log"
 SID = None

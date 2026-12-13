@@ -428,7 +428,10 @@ def cmd_enumerate(lane, deadline, state, recheck=False):
             state["_sample_ok"] = True
         # completeness guard: never mark a bucket done while rows are missing
         if total and rows and len(rows) < total and total <= PAGE_SIZE:
-            gap_row("search:" + bucket, "page-size not honoured: %d of %d rows returned" % (len(rows), total))
+            if not recheck:
+                # log the page-size miss ONCE per bucket (the first walk);
+                # a recheck re-walk would re-log it nightly forever
+                gap_row("search:" + bucket, "page-size not honoured: %d of %d rows returned" % (len(rows), total))
             if len(bucket) < 12:
                 queue[0:0] = [bucket + str(d) for d in range(10)]
             if not recheck:
@@ -620,26 +623,38 @@ def main():
     ap.add_argument("--time-budget", type=int, default=4200)
     ap.add_argument("--gap", type=float, default=0.4)
     args = ap.parse_args()
-    deadline = time.time() + args.time_budget
-    lane = Lane(args.gap)
-    state = load_state()
-    if args.probe:
-        cmd_probe(lane)
-    elif args.enumerate:
-        cmd_enumerate(lane, deadline, state)
-    elif args.details:
-        cmd_details(lane, deadline, state)
-    elif args.refresh:
-        # refresh = full bucket RE-WALK (done-buckets re-searched; seen-set
-        # dedupes landings, changed entries become _correction rows) + details
-        # for new rows
-        cmd_enumerate(lane, deadline, state, recheck=True)
-        if time.time() < deadline:
+    # serialize concurrent runs (tick vs manual sweeps): state.json is
+    # whole-dict last-writer-wins, so overlapping runs clobber each other's
+    # seen/details marks (measured 2026-12-09: ~288 details marks lost when
+    # the tick started mid-sweep). Blocking flock: a second run waits.
+    import fcntl
+    os.makedirs(SRC, exist_ok=True)
+    lockf = open(STATE_F + ".lock", "w")
+    fcntl.flock(lockf, fcntl.LOCK_EX)
+    try:
+        deadline = time.time() + args.time_budget
+        lane = Lane(args.gap)
+        state = load_state()
+        if args.probe:
+            cmd_probe(lane)
+        elif args.enumerate:
+            cmd_enumerate(lane, deadline, state)
+        elif args.details:
             cmd_details(lane, deadline, state)
-    else:
-        print("mode required: --probe | --enumerate | --details | --refresh",
-              file=sys.stderr)
-        sys.exit(2)
+        elif args.refresh:
+            # refresh = full bucket RE-WALK (done-buckets re-searched; seen-set
+            # dedupes landings, changed entries become _correction rows) +
+            # details for new rows
+            cmd_enumerate(lane, deadline, state, recheck=True)
+            if time.time() < deadline:
+                cmd_details(lane, deadline, state)
+        else:
+            print("mode required: --probe | --enumerate | --details | --refresh",
+                  file=sys.stderr)
+            sys.exit(2)
+    finally:
+        fcntl.flock(lockf, fcntl.LOCK_UN)
+        lockf.close()
 
 
 if __name__ == "__main__":

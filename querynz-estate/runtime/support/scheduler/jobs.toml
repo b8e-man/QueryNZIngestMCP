@@ -1085,7 +1085,7 @@ deadline_s = 18000
 query_timeout_s = 60
 class = "due"
 priority = 65
-command = ["python", "-m", "registers.worksafe.capture"]
+command = ["python", "-m", "registers.worksafe.capture", "--browser"]
 at_utc = "10:30"
 nice = 10
 

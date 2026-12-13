@@ -311,6 +311,116 @@ def ingest(urls, out_dir=OUT, deadline=None, final_attempt=False):
             f.write(json.dumps(mrow) + "\n")
 
 
+def reingest(url, out_dir=OUT, deadline=None, held_ts=None, fetch_cap=3):
+    """RE-WALK of an already-held address (capture-timestamp ingest identity,
+    2026-12-11): land a real capture NEWER than everything held or already
+    examined, as an append-only correction (the served record keeps its
+    arrival position; only its fields/date/updated_at move — seq is never
+    renumbered).
+
+    Identifying a re-walk by (address, capture ts) — not address alone — is
+    what unfroze this corpus: under the old per-ADDRESS dedupe a newly
+    captured snapshot of a held page could never land (51,354 of 51,448
+    queue rows measured already 'held', corpus frozen since 2026-11-26).
+
+    Bounds (a failed read is logged once and moved past; nothing is fetched
+    twice):
+      - a capture ts already held or already examined is never re-fetched;
+      - only the newest `fetch_cap` not-yet-examined captures are tried per
+        run; what was examined is recorded in the manifest recheck row so a
+        later run never refetches it;
+      - challenge stubs and failed fetches write NO documents row — the
+        outcome lives in the manifest only (an empty documents.jsonl row
+        would append junk to the served corpus).
+
+    Manifest rows written here:
+      kind=recheck {url, checked_ts: [...], latest_seen, note?}  — examined,
+        nothing landable yet (resume key: `latest_seen` supersedes the
+        queue row until the archive captures something newer);
+      kind=doc {..., saved_ts: <ts>, checked_ts: [...]}          — landed.
+    """
+    pages_dir = os.path.join(out_dir, "pages")
+    os.makedirs(pages_dir, exist_ok=True)
+    docs_f = os.path.join(out_dir, "documents.jsonl")
+    man_f = os.path.join(out_dir, "manifest.jsonl")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    held = set(held_ts or ())
+    dtype = doc_type(url)
+    if dtype == "skip":
+        return
+    ts_list = snapshots(url, deadline=deadline)
+    if ts_list is None:
+        with open(man_f, "a") as f:
+            f.write(json.dumps({"url": url, "kind": "cdx-failed",
+                                "ts": now}) + "\n")
+        return
+    latest_seen = max(ts_list) if ts_list else ""
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", url.split("/")[-1])[:60] or "index"
+    checked = []
+
+    def record(kind, **extra):
+        row = {"url": url, "kind": kind, "doc_type": dtype,
+               "ts": now}
+        row.update(extra)
+        with open(man_f, "a") as f:
+            f.write(json.dumps(row) + "\n")
+
+    if not latest_seen or latest_seen <= (max(held) if held else ""):
+        record("recheck", checked_ts=checked, latest_seen=latest_seen,
+               note="nothing newer than held")
+        return
+    # newest-first, skipping anything already held (never fetched twice)
+    candidates = [t for t in sorted(ts_list, reverse=True)
+                  if t > (max(held) if held else "") and t not in held]
+    for ts in candidates:
+        if deadline and time.time() > deadline - 8:
+            record("recheck", checked_ts=checked, latest_seen=latest_seen,
+                   note="budget out mid-recheck; resumes next run")
+            return
+        if len(checked) >= fetch_cap:
+            record("recheck", checked_ts=checked, latest_seen=latest_seen,
+                   note="fetch cap reached; the newest captures examined this "
+                        "run were not landable")
+            return
+        snap = f"https://web.archive.org/web/{ts}id_/{url}"
+        try:
+            body = fetch(snap, deadline=deadline)
+        except BudgetExceeded:
+            raise
+        except Exception:
+            checked.append(ts)
+            continue
+        view = decompress(body)
+        m = re.search(rb"<title[^>]*>(.*?)</title>", view[:50000], re.S | re.I)
+        title = (m.group(1).decode("utf-8", "replace").strip()[:200]
+                 if m else "")
+        if (title == "Radware Page" or b"validate.perfdrive" in view[:3000]
+                or b"SWUDNSAI" in view[:3000]):
+            checked.append(ts)   # a challenge stub: examined, not landable
+            continue
+        if not view.strip():
+            checked.append(ts)   # empty capture: not a usable page
+            continue
+        fname = f"{ts}-{slug}.html"
+        with open(os.path.join(pages_dir, fname), "wb") as f:
+            f.write(body)
+        with open(docs_f, "a") as f:
+            f.write(json.dumps({
+                "url": url, "doc_type": dtype, "ts": ts,
+                "fetched_at": now,
+                "snapshot_url": snap,
+                "sha256": hashlib.sha256(body).hexdigest(),
+                "bytes": len(body), "html_title": title,
+                "content_encoding": "gzip" if view is not body else "identity",
+                "status": "ok", "path": f"pages/{fname}",
+                "_correction": "1",   # re-landing a held address: correction,
+            }, ensure_ascii=False) + "\n")   # never a new arrival position
+        record("doc", snapshots=len(ts_list), saved_ts=ts, checked_ts=checked)
+        return
+    record("recheck", checked_ts=checked, latest_seen=latest_seen,
+           note="newest captures examined, none landable")
+
+
 def self_test():
     """SANDBOX: full pipeline on scratch URLs in /tmp, nothing in the real out."""
     import shutil

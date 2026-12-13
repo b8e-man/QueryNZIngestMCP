@@ -374,6 +374,9 @@ def main(argv=None) -> int:
     ap.add_argument("--max-pages", type=int, default=1000, help="listing pages per list per run")
     ap.add_argument("--budget-s", type=float, default=DEFAULT_BUDGET_S)
     ap.add_argument("--list", choices=[x.name for x in LISTS], help="walk and fetch this list only")
+    ap.add_argument("--browser", action="store_true",
+                    help="fetch www.worksafe.govt.nz through the headful browser transport "
+                         "(support.browserfetch): the Imperva interstitial lift, 2026-12-13")
     ap.add_argument("--database", default="querynz_v4")
     ap.add_argument("--schema", default=SCHEMA)
     a = ap.parse_args(argv)
@@ -386,8 +389,23 @@ def main(argv=None) -> int:
         if not t.try_lock():
             print(f"{SOURCE}: another run holds the lane; this one asks for nothing")
             return 0
-        out = Run(t, land_fn=landing(conn), anytime=a.anytime, max_items=a.max_items, max_pages=a.max_pages,
-                  budget_s=a.budget_s, lists=[x for x in LISTS if a.list in (None, x.name)]).run()
+        opener, bf = None, None
+        if a.browser:
+            from support.browserfetch import BrowserFetch
+            bf = BrowserFetch()
+            # the gate keeps its contract (check/pace/hold); only the transport
+            # changes. ledger_dir passed EXPLICITLY: a fetch-injected open_url
+            # does not persist holds without one (test-fetch guard).
+            opener = lambda url, timeout: fg.open_url(  # noqa: E731
+                url, timeout=timeout, positions_dir=POSITIONS,
+                ledger_dir=fg.LEDGER_DIR, fetch=bf)
+        try:
+            out = Run(t, land_fn=landing(conn), opener=opener, anytime=a.anytime, max_items=a.max_items,
+                      max_pages=a.max_pages, budget_s=a.budget_s,
+                      lists=[x for x in LISTS if a.list in (None, x.name)]).run()
+        finally:
+            if bf is not None:
+                bf.close()
     ok, last = outcome(out)
     detail = (f"{out['requests']} requests, {out['pages']} listing pages ({out['listed']} listed), "
               f"{out['passes_finished']} passes finished, {out['items']} items tried, {out['landed']} landed, "

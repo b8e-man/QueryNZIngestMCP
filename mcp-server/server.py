@@ -44,6 +44,11 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(BASE, "corpora.yaml")
 METER_F = os.path.join(BASE, "metering.jsonl")
 MINTED_F = os.path.join(BASE, "minted_corpora.jsonl")
+# Lane facts for the asks_status daily health line (estate-decay@2026-12-07,
+# prevention (c)): the cron store + per-run outputs + lane file mtimes —
+# read LIVE on every call, never from a cached/stale ledger.
+CRON_JOBS_F = "/opt/data/cron/jobs.json"
+CRON_OUT_D = "/opt/data/cron/output"
 from index import (Corpus, TEXT_FIELD_KEYS, now_iso, norm_date)
 def meter(tool: str, params: dict, n_results: int, ms: float) -> None:
     rec = {
@@ -1234,13 +1239,169 @@ def asks_get(since: str | None = None,
     return {"messages": out, "count": len(out)}
 
 
+# ---------------------------------------------------------------------------
+# Daily health line per corpus (estate-decay@2026-12-07 prevention (c))
+#
+# Corpus -> owning collector, mirrored from the staleness watchdog's owner map
+# (/opt/data/scripts/estate_staleness_watch.py CRON_OWNERS — the retry
+# doctrine's single source). The health line reads ONLY live lane facts:
+# the cron store (jobs.json last_status/last_run_at/last_error), the
+# per-run outputs (/opt/data/cron/output/<job_id>/), and the lane's own
+# manifest/state file mtimes. Never a cached ledger.
+CORPUS_OWNERS = {
+    "beehive": "/opt/data/scripts/beehive_collect.py",
+    "parliament-wayback": "/opt/data/scripts/parliament_wayback.sh",
+    "parliament-written-questions": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-bills": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-sops": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-sc-reports": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-sc-evidence": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-sc-submissions": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-papers": "/opt/data/scripts/parliament_api_queue.sh",
+    "parliament-pb-sitemap": "/opt/data/scripts/hansard_index_tick.sh",
+    "parliament-hansard-debates": "/opt/data/scripts/hansard_debates_tick.sh",
+    "courts": "/opt/data/scripts/court_scraper_tick.sh",
+    "court-mlc-data": "/opt/data/scripts/mlc_enum_tick.sh",
+    "gets": "/opt/data/scripts/gets_capture_tick.sh",
+    "estate-news": "/opt/data/scripts/news_collect_tick.sh",
+    "estate-comments": "/opt/data/scripts/comments_capture_tick.sh",
+    "estate-substack": "/opt/data/scripts/substack_capture_tick.sh",
+    "estate-building_practitioners": "/opt/data/scripts/bp_rewalk_tick.sh",
+    "estate-candidate_returns": "/opt/data/scripts/collect_electoral_tick.sh",
+    "estate-disclosures": "/opt/data/scripts/collect_electoral_tick.sh",
+    "estate-elections": "/opt/data/scripts/collect_electoral_tick.sh",
+    "estate-courts-finder": "/opt/data/scripts/collect_courts_finder_tick.sh",
+    "estate-financial_service_providers": "/opt/data/scripts/fspr_tick.sh",
+    "estate-gazette": "/opt/data/scripts/gazette_wave_tick.sh",
+    "estate-whitepages": "/opt/data/scripts/directories_night_a.sh",
+    "estate-yellow": "/opt/data/scripts/directories_night_a.sh",
+    "estate-courts": "/opt/data/scripts/courtsofnz_daily_walk.py",
+    "council-meetings": "/opt/data/scripts/council_wave_tick.sh",
+}
+# estate-* corpora captured by the estate scheduler daemon (qv4-* lanes) —
+# no cron job; their lane facts are the landing-file mtimes below.
+ESTATE_SCHEDULER_CORPORA = {
+    "estate-charities", "estate-commerce_commission", "estate-council_minutes",
+    "estate-council_procurement", "estate-councillor_interests",
+    "estate-courts-era", "estate-courts-jdo", "estate-fma", "estate-grants",
+    "estate-iwi_directory", "estate-local_elections",
+    "estate-real_estate_authority", "estate-settlement_commitments",
+    "estate-worksafe",
+}
+
+
+def _lane_mtime(pattern):
+    """Newest mtime across every file a lane glob matches (UTC ISO, or None)."""
+    if not pattern:
+        return None
+    newest = None
+    try:
+        paths = glob.glob(str(pattern))
+    except Exception:
+        paths = []
+    for fp in paths:
+        try:
+            m = datetime.fromtimestamp(os.stat(fp).st_mtime, tz=timezone.utc)
+        except OSError:
+            continue
+        if newest is None or m > newest:
+            newest = m
+    return newest.isoformat(timespec="seconds") if newest else None
+
+
+def _job_runs(job_id):
+    """Per-run outputs for one cron job (newest first): last success/failure
+    run times + the failure reason excerpt. Bounded to the newest 14 files."""
+    d = os.path.join(CRON_OUT_D, str(job_id))
+    last_ok = last_fail = fail_reason = None
+    if not os.path.isdir(d):
+        return last_ok, last_fail, fail_reason
+    try:
+        names = sorted((n for n in os.listdir(d) if n.endswith(".md")),
+                       reverse=True)[:14]
+    except OSError:
+        return last_ok, last_fail, fail_reason
+    for fn in names:
+        try:
+            with open(os.path.join(d, fn)) as f:
+                txt = f.read(4000)
+        except OSError:
+            continue
+        m = re.search(r"\*\*Run Time:\*\*\s*(.+)", txt)
+        rt = m.group(1).strip() if m else fn
+        failed = "**Status:** script failed" in txt
+        if failed and last_fail is None:
+            last_fail = rt
+            if fail_reason is None:
+                m2 = re.search(r"script failed\s*(?:\n.*)*?(?:stdout:\s*)(.+)",
+                               txt, re.S)
+                if m2:
+                    fail_reason = " ".join(m2.group(1).split())[:300]
+        elif not failed and last_ok is None:
+            last_ok = rt
+        if last_fail and last_ok:
+            break
+    return last_ok, last_fail, fail_reason
+
+
+def _corpus_health(jobs_by_script):
+    """One daily health line per corpus, from LIVE lane facts only."""
+    lines = []
+    for name, cfg in CFG["corpora"].items():
+        owner = CORPUS_OWNERS.get(name)
+        if name in ESTATE_SCHEDULER_CORPORA:
+            owner_kind = "estate-scheduler"
+        elif owner:
+            owner_kind = "cron-script"
+        else:
+            owner_kind = "no-recurring-collector"
+        jobs = []
+        if owner:
+            for j in jobs_by_script.get(os.path.basename(owner), []):
+                last_ok, last_fail, run_fail_reason = _job_runs(j.get("id"))
+                reason = None
+                if j.get("last_status") == "error":
+                    reason = (j.get("last_error") or "").strip() or None
+                if reason is None and j.get("last_status") == "error":
+                    reason = run_fail_reason
+                jobs.append({
+                    "job_id": j.get("id"), "job_name": j.get("name"),
+                    "schedule": j.get("schedule_display"),
+                    "last_run_at": j.get("last_run_at"),
+                    "last_status": j.get("last_status"),
+                    "last_success_at": last_ok,
+                    "last_failure_at": last_fail or
+                        (j.get("last_run_at") if j.get("last_status") == "error"
+                         else None),
+                    "last_failure_reason": reason,
+                    "next_run": j.get("next_run_at")})
+        line = {"corpus": name, "owner": owner, "owner_kind": owner_kind,
+                "jobs": jobs,
+                "record_file_mtime": _lane_mtime(cfg.get("record_file") or
+                                                 cfg.get("extracted_file")),
+                "captures_file_mtime": _lane_mtime(cfg.get("captures_file"))}
+        if owner_kind == "estate-scheduler":
+            line["note"] = ("estate-scheduler qv4 lane — run facts are the "
+                            "landing-file mtimes; re-kick via the estate "
+                            "capture watchdog")
+        elif owner_kind == "no-recurring-collector":
+            line["note"] = "no recurring collector scheduled"
+        lines.append(line)
+    return lines
+
+
 @mcp.tool()
 def asks_status(request_id: str | None = None) -> dict:
     """Where each request stands (estate-channel@2026-11-13): per request and
     per section: state (received|accepted|building|collecting|blocked|done|
     withdrawn), the corpus it lands in, records landed and newest record (read
     live from the corpus), the last block or challenge met (host and time), and
-    the next run. request_id: one thread; omit for all."""
+    the next run. request_id: one thread; omit for all. Every response also
+    carries `corpus_health`: one DAILY HEALTH LINE PER CORPUS (estate-decay@
+    2026-12-07 prevention (c)) read live from the lane facts — the cron store
+    (last run at, last status, next scheduled run), the per-run outputs (last
+    success at, last failure at + its reason) and the lane's own landing-file
+    mtimes — never from a stale ledger."""
     t0 = time.time()
     _ch_init()
     inbox = _ch_jsonl(CH_INBOX)
@@ -1287,8 +1448,23 @@ def asks_status(request_id: str | None = None) -> dict:
             except Exception:
                 pass
         reqs[rid]["sections"].append(rec)
+    # daily health line per corpus — live lane facts, computed per call
+    jobs_by_script = {}
+    try:
+        with open(CRON_JOBS_F) as f:
+            for j in (json.load(f).get("jobs") or []):
+                base = os.path.basename(str(j.get("script") or ""))
+                if base:
+                    jobs_by_script.setdefault(base, []).append(j)
+    except (OSError, ValueError):
+        pass
     out = {"requests": list(reqs.values()),
            "states": list(CH_STATES),
+           "corpus_health": {"day": now_iso()[:10],
+                             "source": ("live: /opt/data/cron/jobs.json + "
+                                        "/opt/data/cron/output/<job_id>/ + "
+                                        "lane landing-file mtimes"),
+                             "corpora": _corpus_health(jobs_by_script)},
            "count": len(reqs)}
     meter("asks_status", {"request_id": request_id}, len(reqs),
           (time.time() - t0) * 1000)
