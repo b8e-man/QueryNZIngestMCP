@@ -121,8 +121,21 @@ def intake() -> dict:
         pass
     adds = {"receipt": 0, "holdings": 0, "puts": 0}
     try:
-        inbox = [json.loads(l) for l in open(os.path.join(CHANNEL, "inbox.jsonl"))
-                 if l.strip()]
+        inbox = []
+        with open(os.path.join(CHANNEL, "inbox.jsonl"),
+                  encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    inbox.append(json.loads(line))
+                except ValueError as e:
+                    # a partial tail line (in-progress append) — skip it now;
+                    # it is not marked consumed, so the next pass re-reads it
+                    # complete. A mid-file corrupt line gets the same warning.
+                    print("cull: inbox line skipped (malformed, will retry): %s"
+                          % e)
+        # (list built above)
     except FileNotFoundError:
         return adds
     for row in inbox:
@@ -183,7 +196,10 @@ def _receipts_by_corpus() -> dict:
             l = l.strip()
             if not l:
                 continue
-            r = json.loads(l)
+            try:
+                r = json.loads(l)
+            except ValueError:
+                continue
             out.setdefault(str(r.get("corpus")), []).append(r)
     except FileNotFoundError:
         pass
@@ -306,9 +322,15 @@ def cull(cfgmap: dict) -> dict:
         try:
             for l in open(sp):
                 l = l.strip()
-                if l:
+                if not l:
+                    continue
+                try:
                     d = json.loads(l)
-                    sidecar[str(d["id"])] = d["seq"]
+                except ValueError:
+                    # partial tail line (server mid-append) — skip; seq falls
+                    # back to the receipt's own seq for that id.
+                    continue
+                sidecar[str(d["id"])] = d["seq"]
         except FileNotFoundError:
             pass
 
