@@ -55,7 +55,7 @@ HOLDINGS_F = os.path.join(STATE, "holdings.jsonl")
 INTAKE_F = os.path.join(STATE, "cull_intake_state.json")
 LASTRUN_F = os.path.join(STATE, "cull_last_run.json")
 sys.path.insert(0, BASE)
-from index import row_id  # noqa: E402  — the ONE id definition
+from index import row_id, _resolve_page  # noqa: E402 — the ONE id definition + docs byte resolution
 
 
 def now_iso():
@@ -189,6 +189,11 @@ def intake() -> dict:
 
 
 # -- cull -------------------------------------------------------------------
+# corpus-id renames: historical receipts keyed under a pre-rename corpus id
+# still resolve to the current corpus (the rename carried seq over).
+CORPUS_RENAMES = {"parliament-hansard-index": "parliament-pb-sitemap"}
+
+
 def _receipts_by_corpus() -> dict:
     out = {}
     try:
@@ -200,7 +205,9 @@ def _receipts_by_corpus() -> dict:
                 r = json.loads(l)
             except ValueError:
                 continue
-            out.setdefault(str(r.get("corpus")), []).append(r)
+            corpus = str(r.get("corpus"))
+            corpus = CORPUS_RENAMES.get(corpus, corpus)
+            out.setdefault(corpus, []).append(r)
     except FileNotFoundError:
         pass
     return out
@@ -254,6 +261,88 @@ def _refcount_files(cfgs: dict, skip_row_ids: dict) -> dict:
     return counts
 
 
+def _docs_url_files(cfg: dict) -> dict:
+    """url -> set of resolved stored-byte paths for a kind=docs corpus. Reads
+    BOTH captures_file (beehive done.jsonl) and extracted_file (wayback
+    documents.jsonl) — whichever carries the `path`. Mirrors the loader's
+    _resolve_page; a re-captured url yields every landing (all its stored
+    bytes). Returns {} when the corpus has no pages_dir."""
+    pages = cfg.get("pages_dir")
+    if not pages:
+        return {}
+    out = {}
+    for src in (cfg.get("captures_file"), cfg.get("extracted_file")):
+        if not src:
+            continue
+        try:
+            fh = open(src, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if str(r.get("status") or "ok") != "ok":
+                    continue
+                if r.get("kind") in ("attempt", "cdx-failed"):
+                    continue
+                url = str(r.get("url") or "")
+                p = r.get("path")
+                if not url or not p:
+                    continue
+                f = _resolve_page(pages, str(p))
+                if f:
+                    out.setdefault(url, set()).add(f)
+    return out
+
+
+def _cull_docs(corpus: str, ccfg: dict, cands: list, cinfo: dict):
+    """Delete stored page bytes for receipted records of a kind=docs corpus and
+    write the withdrawal ledger. The loader's belt (an id in the withdrawal
+    ledger is skipped at _append) is what stops re-serving — no manifest-row
+    rewrite needed. Docs receipts carry capture_sha256=null, so there is no
+    version check here (an un-receipted url simply has no eligible file)."""
+    url_files = _docs_url_files(ccfg)
+    sidecar = {}
+    sp = os.path.join(STATE, corpus + ".jsonl")
+    try:
+        for l in open(sp):
+            l = l.strip()
+            if not l:
+                continue
+            try:
+                d = json.loads(l)
+            except ValueError:
+                continue
+            sidecar[str(d["id"])] = d["seq"]
+    except FileNotFoundError:
+        pass
+    for r in cands:
+        rid = str(r["id"])
+        files = url_files.get(rid)
+        if not files:
+            cinfo["skipped_unserved"] += 1
+            continue
+        seq = sidecar.get(rid, r.get("seq"))
+        w_at = now_iso()
+        w_why = "retention window expired (receipt %s)" % r.get("receipt_put_at")
+        with open(os.path.join(STATE, corpus + ".withdrawn.jsonl"), "a") as f:
+            f.write(json.dumps({"id": rid, "seq": seq, "withdrawn_at": w_at,
+                                "withdrawn_reason": w_why}) + "\n")
+        for fp in files:
+            try:
+                cinfo["bytes_freed"] += os.path.getsize(fp)
+                os.remove(fp)
+            except OSError:
+                pass
+        cinfo["deleted"] += 1
+
+
 def cull(cfgmap: dict) -> dict:
     cfg = load_config()
     cfs = corpora_cfg()
@@ -291,13 +380,19 @@ def cull(cfgmap: dict) -> dict:
                  "bytes_freed": 0, "kept_shared_bytes": 0, "skipped_changed": 0,
                  "skipped_unserved": 0, "armed": False}
         ccfg = cfs.get(corpus) or {}
-        if ccfg.get("kind") == "docs" or not ccfg.get("record_file"):
-            cinfo["note"] = "docs/other corpus: byte deletion not armed"
+        is_docs = ccfg.get("kind") == "docs"
+        if not is_docs and not ccfg.get("record_file"):
+            cinfo["note"] = "other corpus (no record_file): byte deletion not armed"
             report["corpora"].append(cinfo)
             continue
         armed = (not cfg.get("dry_run")) and corpus in (cfg.get("armed_corpora") or [])
         cinfo["armed"] = armed
         if not armed:
+            report["corpora"].append(cinfo)
+            continue
+
+        if is_docs:
+            _cull_docs(corpus, ccfg, cands, cinfo)
             report["corpora"].append(cinfo)
             continue
 

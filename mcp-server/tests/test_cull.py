@@ -211,6 +211,56 @@ check("safeguard: receipt-stalled corpus reports STOP-BACKFILL",
       any(a.startswith("STOP-BACKFILL tc") for a in rep["actions"]),
       rep["actions"])
 
+# -- docs-corpus byte deletion (kind=docs, captures_file + extracted_file) --
+PAGES = os.path.join(TMP, "pages")
+os.makedirs(PAGES, exist_ok=True)
+DCAP = os.path.join(TMP, "dc-done.jsonl")
+DEXT = os.path.join(TMP, "dc-extracted.jsonl")
+wr(DCAP, json.dumps({"url": "httpx://e.invalid/d1", "kind": "item",
+                     "status": "ok", "path": "d1.html",
+                     "sha256": "sha-d1"}) + "\n")
+wr(DEXT, json.dumps({"url": "httpx://e.invalid/d2", "kind": "doc",
+                     "status": "ok", "path": "d2.html",
+                     "sha256": "sha-d2"}) + "\n")
+wr(os.path.join(PAGES, "d1.html"), "y" * 100)
+wr(os.path.join(PAGES, "d2.html"), "z" * 100)
+DC = {"id_field": "url", "date_field": "fetched_at", "title_field": "url",
+      "kind": "docs", "captures_file": DCAP, "extracted_file": DEXT,
+      "pages_dir": PAGES}
+cull_engine.corpora_cfg = lambda: {"dc": dict(DC)}
+wr(cull_engine.RECEIPTS_F, "".join(json.dumps(r) + "\n" for r in [
+    {"corpus": "dc", "id": "httpx://e.invalid/d1", "seq": 100,
+     "receipt_put_at": "2026-11-20T00:00:00+00:00", "capture_sha256": None,
+     "url": "httpx://e.invalid/d1"},
+    {"corpus": "dc", "id": "httpx://e.invalid/d2", "seq": 101,
+     "receipt_put_at": "2026-11-20T00:00:00+00:00", "capture_sha256": None,
+     "url": "httpx://e.invalid/d2"},
+    {"corpus": "dc", "id": "httpx://e.invalid/d3", "seq": 102,
+     "receipt_put_at": "2026-11-20T00:00:00+00:00", "capture_sha256": None,
+     "url": "httpx://e.invalid/d3"},
+]))
+url_files = cull_engine._docs_url_files(DC)
+check("docs: url->files resolves both captures and extracted paths",
+      set(url_files) == {"httpx://e.invalid/d1", "httpx://e.invalid/d2"}
+      and len(url_files["httpx://e.invalid/d1"]) == 1
+      and len(url_files["httpx://e.invalid/d2"]) == 1, url_files)
+json.dump({"dry_run": False, "armed_corpora": ["dc"], "window_days": 14,
+           "safeguard_no_receipt_days": 3}, open(cull_engine.CONFIG_F, "w"))
+rep = cull_engine.cull(cull_engine.load_config())
+cinfo = rep["corpora"][0]
+check("docs: both receipted urls withdrawn, unserved d3 skipped",
+      cinfo["deleted"] == 2 and cinfo["skipped_unserved"] == 1, cinfo)
+check("docs: page bytes deleted (200 bytes freed)",
+      cinfo["bytes_freed"] == 200
+      and not os.path.exists(os.path.join(PAGES, "d1.html"))
+      and not os.path.exists(os.path.join(PAGES, "d2.html")))
+dled = [json.loads(l) for l in open(os.path.join(STATE, "dc.withdrawn.jsonl"))]
+check("docs: withdrawal ledger rows carry id/seq/reason",
+      sorted(x["id"] for x in dled) == ["httpx://e.invalid/d1",
+                                        "httpx://e.invalid/d2"]
+      and all(x.get("withdrawn_at") and x.get("withdrawn_reason")
+              and x.get("seq") is not None for x in dled))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 if FAILS:
