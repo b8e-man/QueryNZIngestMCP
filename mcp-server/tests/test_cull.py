@@ -261,6 +261,34 @@ check("docs: withdrawal ledger rows carry id/seq/reason",
       and all(x.get("withdrawn_at") and x.get("withdrawn_reason")
               and x.get("seq") is not None for x in dled))
 
+# -- duplicate receipt rows -> exactly one withdrawal row per id ---------
+MF2 = os.path.join(TMP, "manifest2.jsonl")
+wr(MF2, json.dumps({"uid": "a1", "sha256": "sha-a1", "url": "httpx://e.invalid/a1",
+                    "file": "a1.bin", "fetched_at": "2026-11-01T00:00:00+00:00"}) + "\n")
+wr(os.path.join(STORE, "a1.bin"), "w" * 100)
+CFG2 = {"id_field": "uid", "date_field": "fetched_at", "title_field": "url",
+        "record_file": MF2, "state_dir": STATE, "path_root": STORE,
+        "file_fields": ["file"]}
+cull_engine.corpora_cfg = lambda: {"tc2": dict(CFG2)}
+# the same id receipted twice, both past the window (duplicate receipt rows)
+wr(cull_engine.RECEIPTS_F, "".join(json.dumps(r) + "\n" for r in [
+    {"corpus": "tc2", "id": "a1", "seq": 0,
+     "receipt_put_at": "2026-11-20T00:00:00+00:00", "capture_sha256": "sha-a1",
+     "url": "httpx://e.invalid/a1"},
+    {"corpus": "tc2", "id": "a1", "seq": 0,
+     "receipt_put_at": "2026-11-21T00:00:00+00:00", "capture_sha256": "sha-a1",
+     "url": "httpx://e.invalid/a1"},
+]))
+json.dump({"dry_run": False, "armed_corpora": ["tc2"], "window_days": 14,
+           "safeguard_no_receipt_days": 3}, open(cull_engine.CONFIG_F, "w"))
+rep = cull_engine.cull(cull_engine.load_config())
+led2 = [json.loads(l) for l in open(os.path.join(STATE, "tc2.withdrawn.jsonl"))]
+check("duplicate receipt rows -> one withdrawal (deleted=1), one ledger row",
+      rep["corpora"][0]["deleted"] == 1 and len(led2) == 1,
+      (rep["corpora"][0], led2))
+check("duplicate receipt rows -> bytes deleted exactly once",
+      not os.path.exists(os.path.join(STORE, "a1.bin")))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print()
 if FAILS:

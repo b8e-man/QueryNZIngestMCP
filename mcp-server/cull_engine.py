@@ -322,8 +322,13 @@ def _cull_docs(corpus: str, ccfg: dict, cands: list, cinfo: dict):
             sidecar[str(d["id"])] = d["seq"]
     except FileNotFoundError:
         pass
+    done = set()
     for r in cands:
         rid = str(r["id"])
+        if rid in done:
+            # duplicate receipt row — already withdrawn this run; one row per id
+            continue
+        done.add(rid)
         files = url_files.get(rid)
         if not files:
             cinfo["skipped_unserved"] += 1
@@ -411,6 +416,7 @@ def cull(cfgmap: dict) -> dict:
                 live[row_id(r, ccfg.get("id_field", "id"))] = (mf, i, r)
 
         removed = {mf: [] for mf in mfs}     # mf -> ids removed
+        done = set()                          # ids already withdrawn this run
         fkeys = ccfg.get("file_fields") or ["file", "path", "raw_file", "raw"]
         sidecar = {}
         sp = os.path.join(STATE, corpus + ".jsonl")
@@ -431,6 +437,12 @@ def cull(cfgmap: dict) -> dict:
 
         for r in cands:
             rid = str(r["id"])
+            if rid in done:
+                # duplicate receipt row (same id receipted again in a later
+                # put) — already withdrawn earlier this run; skip so the ledger
+                # keeps exactly one row per id.
+                continue
+            done.add(rid)
             ent = live.get(rid)
             if not ent:
                 cinfo["skipped_unserved"] += 1
