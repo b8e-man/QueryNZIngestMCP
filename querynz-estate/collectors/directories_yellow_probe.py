@@ -36,7 +36,13 @@ def try_fetch(url, kind):
 def main():
     robots = try_fetch("https://www.yellow.co.nz/robots.txt", "robots-txt")
     if not robots:
-        return 1
+        # robots.txt challenged (Cloudflare "Attention Required" = a JS
+        # challenge a plain fetch cannot solve) or unroutable: the live sitemap
+        # refresh is deferred. yellow's data is collected by the CDX walk
+        # (Wayback/Common Crawl), so this is a soft miss — not a stage failure
+        # that should abort the tick. The challenged reason is already ledgered.
+        print("yellow live-probe deferred (robots.txt not fetchable); CDX covers the corpus")
+        return 0
     body = robots["body"]
     smurls = re.findall(r"(?im)^\s*sitemap\s*:\s*(\S+)", body.decode("utf-8", "replace"))
     if not smurls:
