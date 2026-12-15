@@ -104,7 +104,8 @@ class ChromiumFetcher:
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "/opt/data/.cache/ms-playwright"
         from playwright.sync_api import sync_playwright
         self._pw = sync_playwright().start()
-        self.browser = self._pw.chromium.launch(headless=True, args=["--no-sandbox"])
+        self.browser = self._pw.chromium.launch(headless=True, args=["--no-sandbox"],
+                                                timeout=60_000)
         self.ctx = self.browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                        "(KHTML, like Gecko) Chrome/126.0 Safari/537.36"
