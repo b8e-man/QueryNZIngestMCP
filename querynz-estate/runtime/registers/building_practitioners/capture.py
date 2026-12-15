@@ -303,6 +303,11 @@ class Run:
                 self.walk(p)
         except Stop as exc:
             self.stopped = f"stopped: {exc}"
+        except fg.Refused as exc:
+            # a held host: the gate correctly refused. Stop gracefully — this is
+            # not a fault, so the tick goes quiet/green; the hold is already
+            # gap-ledgered in the fetchgate ledger for a person to lift.
+            self.stopped = f"held: {exc}"
         return {**self.counts, "stopped": self.stopped}
 
 
