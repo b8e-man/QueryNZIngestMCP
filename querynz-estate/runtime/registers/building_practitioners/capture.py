@@ -35,6 +35,7 @@ import argparse
 import datetime as dt
 import os
 import re
+import sqlite3
 import sys
 import time
 from zoneinfo import ZoneInfo
@@ -163,12 +164,30 @@ class Tables:
         return {"pass_id": pid, "next_start": 0, "pages": 0, "stated": None}
 
     def add_page(self, p, start, url, sha, items, new, stated):
-        p["pages"] += 1
-        self.conn.execute(f"INSERT INTO {self.s}.capture_pages (pass_id, page_no, start, url, sha256, items, new) "
-                          "VALUES (%s, %s, %s, %s, %s, %s, %s)", (p["pass_id"], p["pages"], start, url, sha, items, new))
-        self.conn.execute(f"UPDATE {self.s}.capture_passes SET pages = pages + 1, items = items + %s, next_start = %s, "
-                          "stated = COALESCE(stated, %s) WHERE pass_id = %s",
-                          (items, start + PER_PAGE, stated, p["pass_id"]))
+        # page_no is derived from the page's own start offset, not from the
+        # pass counter, so a resumed pass cannot collide with a row written by
+        # a run that died between its insert and its counter update (autocommit:
+        # those were two separate commits). 2026-12-15 fix: the counter-based
+        # numbering raised UNIQUE(pass_id,page_no) on resume and the tick
+        # reported FAILED rc=1.
+        page_no = start // PER_PAGE + 1
+        try:
+            self.conn.execute(f"INSERT INTO {self.s}.capture_pages (pass_id, page_no, start, url, sha256, items, new) "
+                              "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                              (p["pass_id"], page_no, start, url, sha, items, new))
+            self.conn.execute(f"UPDATE {self.s}.capture_passes SET pages = pages + 1, items = items + %s, "
+                              "next_start = %s, stated = COALESCE(stated, %s) WHERE pass_id = %s",
+                              (items, start + PER_PAGE, stated, p["pass_id"]))
+        except sqlite3.IntegrityError:
+            # the row is already there from the interrupted run: correct it in
+            # place, do not double-count its items on the pass.
+            self.conn.execute(f"UPDATE {self.s}.capture_pages SET sha256 = %s, items = %s, new = %s "
+                              "WHERE pass_id = %s AND page_no = %s",
+                              (sha, items, new, p["pass_id"], page_no))
+            self.conn.execute(f"UPDATE {self.s}.capture_passes SET next_start = %s, "
+                              "stated = COALESCE(stated, %s) WHERE pass_id = %s",
+                              (start + PER_PAGE, stated, p["pass_id"]))
+        p["pages"] = max(p["pages"], page_no)
         p["next_start"] = start + PER_PAGE
         p["stated"] = p["stated"] or stated
 
@@ -273,6 +292,15 @@ class Run:
         from registers.building_practitioners import read
         while self.time_left():
             start = p["next_start"]
+            # the stated total is reconciled before any read: once the cursor
+            # reaches it there is no further page, so the pass closes instead of
+            # asking for an empty tail page (2026-12-15: the tail page was
+            # refused, which left the pass open for ever and stopped it 'held').
+            if p["stated"] and start >= p["stated"]:
+                self.t.finish(p)
+                self.counts["passes_finished"] += 1
+                self.log(f"{SOURCE}: pass {p['pass_id']} finished: {p['pages']} pages, stated {p['stated']}")
+                return
             url = page_url(start)
             f = self.get(url, p["pass_id"])
             if f is None:
