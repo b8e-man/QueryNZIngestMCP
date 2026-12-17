@@ -54,6 +54,34 @@ SURFACES = {
         ("www.communitymatters.govt.nz/*", "original:.*(grant|record|lottery|cogs).*"),
         ("communitymatters.govt.nz/*", "original:.*(grant|record|lottery|cogs).*"),
     ],
+    "worksafe": [
+        # the 5 accepted-enforceable-undertakings pages the estate consumer
+        # listed (estate-listed-not-captured@2026-12-16): the live item pages
+        # serve a challenge (held since 2026-11-19), the archive holds copies
+        ("www.worksafe.govt.nz/laws-and-regulations/enforceable-undertakings/accepted-enforceable-undertakings/airtech-limited/", None),
+        ("www.worksafe.govt.nz/laws-and-regulations/enforceable-undertakings/accepted-enforceable-undertakings/directionz-ltd/", None),
+        ("www.worksafe.govt.nz/laws-and-regulations/enforceable-undertakings/accepted-enforceable-undertakings/metropolitan-waste-waikato-limited/", None),
+        ("www.worksafe.govt.nz/laws-and-regulations/enforceable-undertakings/accepted-enforceable-undertakings/nz-hot-house-group-limited-nzhh/", None),
+        ("www.worksafe.govt.nz/laws-and-regulations/enforceable-undertakings/accepted-enforceable-undertakings/rcf-trading-limited/", None),
+    ],
+    "overseas_investment": [
+        # the 13 LINZ overseas-investment decision summaries the estate
+        # consumer listed (estate-listed-not-captured@2026-12-16b): our lane
+        # does not exist yet; the consumer's own live reads answer HTTP 202.
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-04/2022002391", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-09/2022001345", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-09/2022001346", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-09/2022002393", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-09/2025000881", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202500423", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600225", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600752", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600756", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600765", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600771", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600776", None),
+        ("www.linz.govt.nz/our-work/overseas-investment-regulation/decisions/2026-10/202600793", None),
+    ],
     "tenancy_tribunal": [
         # the TTV2 order PDFs: the live PDF route closes every connection
         # since 2026-10-25 (plain, residential AND browser - measured

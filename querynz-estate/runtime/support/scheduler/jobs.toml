@@ -296,7 +296,19 @@ command = ["python", "gazette_wave.py", "--requests", "300", "--budget-s", "3000
 at_utc = "09:20"
 nice = 10
 
-# ── step 4.1, incorporated-society officers (the NZBN register's entity detail) ──
+# ── the LINZ website lane: www.linz.govt.nz whole (estate-linz-whole@2026-12-18) ──
+[jobs.qv4-linz-website-capture]
+description = "The LINZ website lane (estate-linz-whole@2026-12-18): www.linz.govt.nz whole, crawled from its sitemap (robots.txt Disallow paths honoured, from the live file or the newest archived copy) then the homepage, every page and every document it links, same host only, each answer landed whole as fetched into source linz (corpus estate-linz). Newest first. One request at a time at the gate's floor, at most 1,800 requests a night, off-peak 22:00-06:00 NZDT; a challenge or refusal is a failed read, logged and moved past, re-asked at most once per later pass. Seeded with the estate's 13 missing decision summaries (the 2026-04 one read 202 again at 20:28Z 17 December; the rest queued). Nightly 04:00 NZDT."
+needs = "processor"
+memory_gb = 0.3
+deadline_s = 7800
+query_timeout_s = 60
+class = "due"
+priority = 145   # unique (18 December 2026)
+command = ["python", "linz_website_capture.py", "--requests", "1800", "--budget-s", "7200"]
+at_utc = "15:00"
+nice = 10
+
 # One ask per society, 5 s apart, party societies first, then the stalest
 # seventh (about 3,300 a night, about 4.6 hours). The lane checks off-peak
 # itself: 01:00 to 06:00 NZ time, never the API's Wednesday 21:00 to 23:00

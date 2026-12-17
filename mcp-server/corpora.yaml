@@ -602,6 +602,42 @@ corpora:
     # cadence: triennial event; listings watch only
     expected_every: P30D
     stale_after: 2160
+  estate-overseas-investment:
+    label: "LINZ overseas-investment decision summaries (estate capture, opened 2026-12-17)"
+    source_category: regulator-decisions
+    kind: records
+    id_field: sha256
+    date_field: [fetched_at, landed_at]
+    title_field:
+      - "names[0]"
+      - "urls[0].url"
+    text_fields: [names, urls]
+    file_fields: [file]
+    doc_type_field: kind
+    record_file: /opt/data/querynz-estate/sources/overseas-investment/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/overseas-investment
+    freshness_sla_hours: 2160
+    # cadence: decision summaries irregular; asked-13 lane first capture 2026-12-17
+    expected_every: P30D
+    stale_after: 2160
+  estate-linz:
+    label: "www.linz.govt.nz whole site, as fetched (estate capture, opened 2026-12-18)"
+    source_category: government-website
+    kind: records
+    id_field: sha256
+    date_field: [fetched_at, landed_at]
+    title_field:
+      - "names[0]"
+      - "urls[0].url"
+    text_fields: [names, urls]
+    file_fields: [file]
+    doc_type_field: kind
+    record_file: /opt/data/querynz-estate/sources/linz/manifest.jsonl
+    path_root: /opt/data/querynz-estate/sources/linz
+    freshness_sla_hours: 168
+    # cadence: whole-site crawl from the site's sitemap, newest first; off-peak passes
+    expected_every: P7D
+    stale_after: 168
   estate-real_estate_authority:
     label: "Real Estate Authority decisions (estate capture, handed over 2026-11-05)"
     source_category: professional-disciplinary

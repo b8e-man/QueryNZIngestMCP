@@ -41,6 +41,9 @@ FIELD_RE = re.compile(
     r'<td class="label-cell">(.*?)&nbsp;:\s*</td>\s*<td[^>]*>(.*?)</td>', re.S)
 OVERVIEW_RE = re.compile(
     r'>Overview</span>.*?</div>(.*?)(?:<div class="detail-divider"|$)', re.S)
+NZBN_RE = re.compile(
+    r"Successful supplier.{0,30}Business Number \(NZBN\)\s*:\s*(\d{13})",
+    re.I | re.S)
 
 
 def strip_tags(s):
@@ -63,6 +66,13 @@ def parse_fields(html):
     m = OVERVIEW_RE.search(html)
     if m:
         out["Overview"] = strip_tags(m.group(1))[:2000]
+    # Supplier NZBN: award notices print it inline (not a label-cell):
+    # "Successful supplier's New Zealand Business Number (NZBN): 94290…"
+    # (measured 2026-12-15). Carried verbatim only when a 13-digit number
+    # is actually stated; "n/a"/empty stays absent.
+    m = NZBN_RE.search(html)
+    if m:
+        out["Supplier NZBN"] = m.group(1)
     return out
 
 
@@ -201,7 +211,8 @@ def main():
                                  ("Required Pre-qualifications", "prequalifications"),
                                  ("Supplier", "award_supplier"),
                                  ("Awarded To", "award_supplier"),
-                                 ("Award Date", "award_date")):
+                                 ("Award Date", "award_date"),
+                                 ("Supplier NZBN", "award_supplier_nzbn")):
                 if src_k in pf and not out.get(dst_k):
                     out[dst_k] = pf[src_k]
         with open(RECORDS_F, "a") as f:

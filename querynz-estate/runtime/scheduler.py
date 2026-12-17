@@ -71,6 +71,7 @@ WANTED = [
     "qv4-councillor-interests-capture",
     "qv4-iwi-directory-capture",
     "qv4-gazette-wave",   # the issue-PDF backfill wave (estate-gazette-gaps-chase@2026-12-09)
+    "qv4-linz-website-capture",  # www.linz.govt.nz whole (estate-linz-whole@2026-12-18)
 ]
 
 

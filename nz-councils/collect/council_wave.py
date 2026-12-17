@@ -56,11 +56,55 @@ def spent_today(today):
     return d.get("bytes", 0) if d.get("date") == str(today) else 0
 
 
+def salvage_state():
+    """Rebuild the wave state from what survived: per-council last_run.json
+    window ends, the night counter from the tick log, the rotation index from
+    the last summary line."""
+    cursors, night, index = {}, 0, 0
+    data = os.path.join(ROOT, "data")
+    if os.path.isdir(data):
+        for name in sorted(os.listdir(data)):
+            p = os.path.join(data, name, "last_run.json")
+            try:
+                with open(p) as f:
+                    d = json.load(f)
+                end = (d.get("window") or [None, None])[1]
+                if end:
+                    cursors[name] = end
+            except Exception:  # noqa: BLE001
+                continue
+    log = os.path.join(ROOT, "runtime", "council_wave.log")
+    try:
+        with open(log) as f:
+            for line in f:
+                if line.startswith("council wave night "):
+                    try:
+                        night = int(line.split()[3].rstrip(":"))
+                    except Exception:  # noqa: BLE001
+                        pass
+                elif "; next index " in line:
+                    try:
+                        index = int(line.rsplit("next index ", 1)[1].split()[0])
+                    except Exception:  # noqa: BLE001
+                        pass
+    except Exception:  # noqa: BLE001
+        pass
+    return {"cursors": cursors, "night": night, "index": index}
+
+
 def record_spend(today, gained):
     d = {"date": str(today), "bytes": spent_today(today) + max(0, gained)}
     tmp = SPEND + ".tmp"
-    json.dump(d, open(tmp, "w"))
-    os.replace(tmp, SPEND)
+    try:
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, SPEND)
+    except OSError:
+        # a full disk must never empty the live file (2026-12-14: it did)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def manifest_bytes(council):
@@ -239,7 +283,20 @@ def main():
 
     state = {"cursors": {}, "night": 0}
     if os.path.exists(STATE):
-        state = json.load(open(STATE))
+        try:
+            state = json.load(open(STATE))
+        except Exception:  # noqa: BLE001
+            # 2026-12-14T17:05Z: the disk filled while this file was being
+            # rewritten, leaving it zero bytes; every later tick then died on
+            # this parse (rc=1). Salvage instead of crashing: keep the damaged
+            # file for audit and rebuild the cursors from each council's own
+            # last_run.json window end.
+            shutil.copy2(STATE, STATE + ".corrupt-20261214")
+            state = salvage_state()
+            with open(STATE, "w") as f:
+                json.dump(state, f, indent=1)
+            print("council wave: state was unreadable; salvaged cursors for "
+                  "%d councils, night %d" % (len(state["cursors"]), state["night"]))
     cursors = state.setdefault("cursors", {})
 
     free = shutil.disk_usage(ROOT).free
@@ -355,8 +412,18 @@ def main():
     state["night"] = state.get("night", 0) + 1
     state["index"] = idx % len(order)
     tmp = STATE + ".tmp"
-    json.dump(state, open(tmp, "w"), indent=1)
-    os.replace(tmp, STATE)
+    try:
+        with open(tmp, "w") as f:
+            json.dump(state, f, indent=1)
+        os.replace(tmp, STATE)
+    except OSError:
+        # keep the previous good state rather than replacing it with a
+        # zero-byte file (the 2026-12-14 disk-full corruption)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        print("council wave: state not saved (disk full); previous state kept")
 
     if failures or landed_nights or info_touched or besp_touched:
         print("council wave: resolve %d/%.2f GB, infocouncil %d/%.2f GB, "

@@ -15,10 +15,11 @@
 #
 # The split exists because web.archive.org measured ~21.6 s/request: the full
 # nightly budget cannot fit one scheduler run. Per-NIGHT ceilings (what we
-# committed to the consumer) are still the sum of the ticks: <=200 listing
-# probes + <=200 captures (self-capped per UTC day below), <=200 CDX pages
-# (night-b uses 150), <=100 CC queries (night-b uses 50), data.commoncrawl.org
-# WARC record reads <=300/night (cc-captures 150 in tick C + 150 in tick D).
+# committed to the consumer) are still the sum of the ticks (see the mode d
+# block below): <=200 listing probes, <=600 captures (350 tick C + 250 tick D,
+# self-capped per UTC day below), <=200 CDX pages (night-b uses 150),
+# <=200 CC index queries (night-b uses 50), data.commoncrawl.org WARC record
+# reads <=300/night (cc-captures 150 in tick C + 150 in tick D).
 #
 # Quiet-when-idle: stdout carries ONE summary line only when rows landed or
 # a stage failed. Challenges and other failed reads are gap-ledgered in
