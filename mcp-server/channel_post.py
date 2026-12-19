@@ -28,6 +28,29 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# Church-and-state belt (Arthur, 2026-12-19): consumer-facing text carries DATA
+# facts only. Acquisition-side vocabulary never crosses the channel — the
+# consumer is an LLM and gets confused by outside considerations, and a status
+# row is as consumer-visible as a reply body. Refuse the write so the wording
+# gets restated (e.g. "listing reads return HTTP 403; gap-logged as failed
+# reads") instead of leaking a method. There is no override here on purpose.
+BANNED_TERMS = ("stealth", "proxy", "proxies", "paywall", "incapsula",
+                "captcha", "cookie", "cloudflare", "akamai", "waf",
+                "anti-bot", "bot-block", "bot-managed")
+
+
+def check_channel_text(text, where):
+    if not text:
+        return
+    low = str(text).lower()
+    hits = sorted({t for t in BANNED_TERMS if t in low})
+    if hits:
+        raise SystemExit(
+            "REFUSED (%s): acquisition-side vocabulary %s is never "
+            "consumer-facing. Restate as a data fact: what the source did, "
+            "what landed, what is gap-logged. Nothing written." % (where, hits))
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -58,6 +81,7 @@ def main():
                          separators=(",", ":")).encode("utf-8")
         sha = hashlib.sha256(raw).hexdigest()
         bp = os.path.join(CH, "bodies", sha)
+        check_channel_text(raw.decode("utf-8"), "message:%s" % args.request)
         if not os.path.exists(bp):
             with open(bp, "wb") as f:
                 f.write(raw)
@@ -73,6 +97,8 @@ def main():
         if args.last_block:
             host, at, what = (args.last_block.split("|", 2) + ["", ""])[:3]
             lb = {"host": host, "at": at, "what": what}
+        check_channel_text(args.next_run, "status:%s/next" % args.section)
+        check_channel_text(args.last_block, "status:%s/last" % args.section)
         row = {"request_id": args.request, "section": args.section,
                "state": args.state, "corpus": args.corpus,
                "last_block": lb, "next_run": args.next_run, "at": now_iso()}

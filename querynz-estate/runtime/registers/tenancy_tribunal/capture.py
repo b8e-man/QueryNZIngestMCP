@@ -263,11 +263,16 @@ class Run:
             return False
         return True
 
-    def get(self, url: str):
+    def get(self, url: str, item=None):
         """One gated, paced request. Returns the Fetched (a 404 is the host
         answering); None on a transport failure, which is a catch-log line;
         raises Stop on a block, a challenge or three failures in a row.
-        A gate refusal (fg.Refused) is never caught."""
+        A gate refusal (fg.Refused) is never caught.
+
+        `item` is the row the read is for (an order id in the pending walk);
+        a transport failure is set aside under it so the address is not
+        re-spent at the head of every later pass. Listing reads pass nothing
+        and keep the url."""
         self.pacer.wait(HOST, FLOOR_S)
         self.counts["requests"] += 1
         try:
@@ -277,7 +282,7 @@ class Run:
             raise
         except Exception as exc:  # noqa: BLE001 — a transport failure is a line, three in a row a stop
             self.failures += 1
-            self.t.set_aside(url, "fetch", f"transport: {type(exc).__name__}: {str(exc)[:200]}")
+            self.t.set_aside(item if item is not None else url, "fetch", f"transport: {type(exc).__name__}: {str(exc)[:200]}")
             self.counts["set_aside"] += 1
             if self.failures >= STOP_AFTER_FAILURES:
                 raise Stop(f"{self.failures} transport failures in a row; the host may be in trouble")
@@ -336,7 +341,7 @@ class Run:
             for order_id, url in batch:
                 if done >= self.max_items or not self.time_left():
                     break
-                f = self.get(url)
+                f = self.get(url, item=order_id)
                 done += 1
                 if f is None:
                     continue
